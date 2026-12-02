@@ -58,6 +58,7 @@ chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -euc '
 '
 
 # Add x86_64 Ubuntu libraries needed by Linux programs translated by Box64.
+sed -i 's/bundle_name="box64-bundle-x86-libs${variant:+-${variant}}"/bundle_name="box64-bundle-x86-libs"/' "$BOX_SRC/bundle/box64-bundle-x86-libs.sh"
 DESTDIR="$ROOTFS" "$BOX_SRC/bundle/box64-bundle-x86-libs.sh" --install --variant ubuntu
 
 # Fail the CI run here rather than publishing a runtime that cannot execute
