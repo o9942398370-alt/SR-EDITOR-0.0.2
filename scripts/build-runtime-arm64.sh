@@ -14,7 +14,7 @@ OUT="$ROOT/dist"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-  build-essential cmake python3 git curl ca-certificates debootstrap xz-utils \
+  build-essential cmake python3 git curl ca-certificates debootstrap xz-utils unzip \
   libzstd-dev libunwind-dev libcap-dev libssl-dev zlib1g-dev
 
 rm -rf "$WORK"
