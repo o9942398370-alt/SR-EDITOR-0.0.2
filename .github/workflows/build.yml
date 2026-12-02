@@ -19,6 +19,7 @@ jobs:
     env:
       ANDROID_NDK_VERSION: 29.0.14206865
       DROIDNATIVE_COMMIT: fa591010d6e33adbf5a79178b874fd4abdc58931
+
     steps:
       - name: Checkout SR-EDITOR
         uses: actions/checkout@v4
@@ -41,6 +42,8 @@ jobs:
 
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
       - name: Install Android SDK components
         run: |
