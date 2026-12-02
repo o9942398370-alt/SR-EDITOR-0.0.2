@@ -72,7 +72,7 @@ jobs:
 
       - name: Build Box64 and Ubuntu ARM64 runtime
         run: |
-          docker run --rm --platform linux/arm64 \
+          docker run --rm --privileged --platform linux/arm64 \
             -v "$GITHUB_WORKSPACE:/work" -w /work \
             ubuntu:24.04 bash /work/scripts/build-runtime-arm64.sh
 

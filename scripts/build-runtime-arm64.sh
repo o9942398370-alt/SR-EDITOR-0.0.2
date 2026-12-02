@@ -46,6 +46,7 @@ cp "$BOX64_BIN" "$ROOTFS/usr/local/bin/box64"
 chmod 755 "$ROOTFS/usr/local/bin/box64"
 
 # Java is the ARM64 Linux build; x86_64 Bedrock Dedicated Server runs through Box64.
+mount -t proc proc "$ROOTFS/proc"
 chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -euc '
   apt-get update
   apt-get install -y --no-install-recommends \
