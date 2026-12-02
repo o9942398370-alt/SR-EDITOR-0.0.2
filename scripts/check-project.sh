@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+APP_GRADLE="app/build.gradle"
+RUNTIME_JAVA="app/src/main/java/dev/servers/app/RuntimeInstaller.java"
+RUNTIME_SCRIPT="scripts/build-runtime-arm64.sh"
+WORKFLOW=".github/workflows/build.yml"
+
+for file in "$APP_GRADLE" "$RUNTIME_JAVA" "$RUNTIME_SCRIPT" "$WORKFLOW" \
+  app/src/main/java/dev/servers/app/MainActivity.java \
+  app/src/main/java/dev/servers/app/ServerRuntimeService.java \
+  app/src/main/java/dev/servers/app/ServerRepository.java \
+  app/src/main/java/dev/servers/app/PackInstaller.java \
+  app/src/main/AndroidManifest.xml \
+  vendor/box64-main.zip vendor/BOX64-LICENSE; do
+  [[ -s "$file" ]] || { echo "Missing or empty required file: $file" >&2; exit 1; }
+done
+
+# All shell scripts must parse before an expensive native build starts.
+while IFS= read -r -d '' script; do
+  bash -n "$script"
+done < <(find scripts -type f -name '*.sh' -print0)
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+root = Path('.')
+app = (root / 'app/build.gradle').read_text()
+runtime_java = (root / 'app/src/main/java/dev/servers/app/RuntimeInstaller.java').read_text()
+runtime_sh = (root / 'scripts/build-runtime-arm64.sh').read_text()
+workflow = (root / '.github/workflows/build.yml').read_text()
+readme = (root / 'README.md').read_text()
+main_activity = (root / 'app/src/main/java/dev/servers/app/MainActivity.java').read_text()
+strings = (root / 'app/src/main/res/values/strings.xml').read_text()
+
+assert re.search(r"versionName\s+'0\.0\.2'", app), 'Gradle versionName must be 0.0.2'
+assert re.search(r'versionCode\s+1\b', app), 'Gradle versionCode must be 1'
+assert 'runtime-arm64-v0.0.2.tar.xz' in app
+assert 'runtime-arm64-v0.0.2.tar.xz' in runtime_java
+assert 'runtime-arm64-v0.0.2.tar.xz' in runtime_sh
+assert 'runtime-arm64-v0.0.2.tar.xz' in workflow
+assert 'SR-EDITOR-0.0.2-unsigned.apk' in workflow
+assert 'versionCode 1' in readme
+assert 'DROIDNATIVE_COMMIT:' in workflow
+assert 'text(\"servers\", 22' in main_activity, 'Original screen title must remain servers'
+assert '<string name=\"app_name\">֍</string>' in strings, 'Original launcher label must be preserved'
+
+manifest = ET.parse(root / 'app/src/main/AndroidManifest.xml').getroot()
+assert manifest.find('application').get('{http://schemas.android.com/apk/res/android}label') == '@string/app_name'
+ns = {'a': 'http://schemas.android.com/apk/res/android'}
+assert manifest.find('uses-permission[@a:name="android.permission.INTERNET"]', ns) is not None
+assert manifest.find('uses-permission[@a:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"]', ns) is not None
+service = manifest.find('application/service')
+assert service is not None and service.get('{http://schemas.android.com/apk/res/android}foregroundServiceType') == 'specialUse'
+
+# Original launcher icon is kept at Android's five standard densities.
+import struct
+expected_icons = {'mdpi': (48, 48), 'hdpi': (72, 72), 'xhdpi': (96, 96), 'xxhdpi': (144, 144), 'xxxhdpi': (192, 192)}
+for density, size in expected_icons.items():
+    png = root / f'app/src/main/res/mipmap-{density}/ic_launcher.png'
+    assert png.is_file(), f'Missing launcher icon for {density}'
+    data = png.read_bytes()
+    assert data[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', data[16:24]) == size, f'Invalid {density} launcher icon size'
+
+# No signing material is permitted in the public source archive.
+for path in root.rglob('*'):
+    if path.is_file() and (path.suffix.lower() in {'.p12', '.jks', '.keystore', '.apk'} or path.name in {'keystore-details.txt', 'keystore.properties'}):
+        raise SystemExit(f'Private/build-only file must not be committed: {path}')
+PY
+
+unzip -tq vendor/box64-main.zip
+
+# Confirm the supplied Box64 source version matches the notice.
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+unzip -q vendor/box64-main.zip -d "$TMP"
+BOX_VERSION="$(awk '/BOX64_MAJOR/{major=$3} /BOX64_MINOR/{minor=$3} /BOX64_REVISION/{patch=$3} END{gsub(/[^0-9]/,"",major);gsub(/[^0-9]/,"",minor);gsub(/[^0-9]/,"",patch);print major "." minor "." patch}' "$TMP/box64-main/src/box64version.h")"
+[[ "$BOX_VERSION" == "0.4.5" ]] || { echo "Unexpected bundled Box64 version: $BOX_VERSION" >&2; exit 1; }
+
+echo "SR-EDITOR 0.0.2 preflight: PASS (version, manifest, scripts, source archive, and no private signing files)."

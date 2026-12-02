@@ -1,0 +1,54 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'dev.servers.app'
+    compileSdk 35
+    ndkVersion '29.0.14206865'
+
+    defaultConfig {
+        applicationId 'dev.servers.app'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.0.2'
+        ndk { abiFilters 'arm64-v8a' }
+        buildConfigField 'String', 'RUNTIME_ASSET_URL', '"' + runtimeAssetUrl() + '"'
+    }
+
+    buildFeatures { buildConfig true }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging true }
+        resources { excludes += ['META-INF/DEPENDENCIES', 'META-INF/LICENSE*', 'META-INF/NOTICE*'] }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+        release {
+            minifyEnabled false
+            // Intentionally unsigned. Sign locally with your own private key.
+        }
+    }
+}
+
+String runtimeAssetUrl() {
+    String repo = (project.findProperty('githubRepository') ?: System.getenv('GITHUB_REPOSITORY') ?: '').toString().trim()
+    if (!repo.matches('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')) return ''
+    return "https://github.com/${repo}/releases/latest/download/runtime-arm64-v0.0.2.tar.xz"
+}
+
+dependencies {
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+    implementation 'org.apache.commons:commons-compress:1.27.1'
+    implementation 'org.tukaani:xz:1.10'
+}
