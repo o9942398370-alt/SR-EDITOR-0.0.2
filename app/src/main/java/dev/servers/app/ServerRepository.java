@@ -169,7 +169,7 @@ public final class ServerRepository {
         return null;
     }
 
-    public static File findRunnableRoot(File folder, int depth) {    /** Shared preference key for the independent auto-restart switch on one server card. */
+        /** Shared preference key for the independent auto-restart switch on one server card. */
     public static String autoRestartPreferenceKey(File folder) {
         return "auto_restart_server:" + (folder == null ? "" : folder.getAbsolutePath());
     }
@@ -272,7 +272,7 @@ public final class ServerRepository {
         return target;
     }
 
-
+    public static File findRunnableRoot(File folder, int depth) {
         if (depth < 0 || folder == null || !folder.isDirectory()) return null;
         if (new File(folder, "start.sh").isFile() || new File(folder, "bedrock_server").isFile()) return folder;
         File[] children = folder.listFiles(File::isDirectory);

@@ -323,7 +323,7 @@ public final class MainActivity extends Activity {
         hideKeyboard(input);
     }
 
-    private void renderBuilds() {    private void showCreateServerChoice() {
+        private void showCreateServerChoice() {
         new AlertDialog.Builder(this).setTitle("Create Bedrock server")
                 .setItems(new String[]{"Automatic · safe defaults and free ports", "Professional · custom settings"},
                         (dialog, choice) -> {
@@ -462,7 +462,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-
+    private void renderBuilds() {
         section("Builds");
         body("Import a complete Linux Bedrock Dedicated Server ZIP. Existing worlds in other server folders are not overwritten.");
         addGap(8);
@@ -502,7 +502,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void renderSettings() {    private void renderFiles() {
+        private void renderFiles() {
         section("File manager");
         body("Private storage is the safe default for servers, worlds and runtime files. Phone storage is accessible only in folders you explicitly grant through Android's folder picker.");
         addGap(8);
@@ -705,7 +705,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-
+    private void renderSettings() {
         section("Settings");
         cardStart();
         addText("Private app storage", 14, MUTED, true);
