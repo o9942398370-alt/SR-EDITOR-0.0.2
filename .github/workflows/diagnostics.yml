@@ -122,6 +122,13 @@ jobs:
             if len(parts)!=2 or len(parts[0])!=64: raise SystemExit(f"FAIL: malformed checksum row {row!r}")
           print(f"PASS Box64 {release['tag_name']}: archive readable; manifest syntax valid")
           PY
+      - name: Save the tested Box64 bundle for later build stages
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-box64-bundle
+          path: ${{ runner.temp }}/download-probe/box64-bundle-x86-libs-*
+          if-no-files-found: error
+          retention-days: 7
 
   native-proot:
     name: '03 · Build Android ARM64 PRoot and loader'
@@ -192,68 +199,42 @@ jobs:
           retention-days: 7
 
   box64-bundle:
-    name: '04 · Download and inspect upstream Box64 libraries'
-    needs: native-proot
+    name: '04 · Verify tested upstream Box64 libraries'
+    needs: [native-proot, download-smoke-test]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - name: Download Box64 release assets
+      - name: Restore Box64 bundle from successful download test
+        uses: actions/download-artifact@v4
+        with:
+          name: diagnostics-box64-bundle
+          path: dist/box64-bundle
+      - name: Inspect Box64 bundle and checksum manifest
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist/box64-bundle
-          curl -4 -fL --retry 8 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 900 \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/ptitSeb/box64/releases/latest \
-            -o "$RUNNER_TEMP/box64-release.json"
-          python3 - "$RUNNER_TEMP/box64-release.json" dist/box64-bundle <<'PY'
-          import json, pathlib, subprocess, sys
-          release = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          out = pathlib.Path(sys.argv[2])
-          prefix = f"box64-bundle-x86-libs-{release['tag_name']}"
-          assets = {asset["name"]: asset for asset in release.get("assets", [])}
-          for suffix in (".tar.gz", ".sha256"):
-              name = prefix + suffix
-              asset = assets.get(name)
-              if not asset or not asset.get("url") or not asset.get("id"):
-                  raise SystemExit(f"Missing Box64 release asset metadata: {name}")
-              target = out / name
-              # Use GitHub's release-asset API endpoint rather than browser_download_url.
-              # The API endpoint returns a fresh signed redirect and avoids stale/blocked
-              # browser-download URLs that intermittently return HTTP 403 in CI.
-              subprocess.run([
-                  "curl", "-4", "-fL", "--retry", "8", "--retry-all-errors",
-                  "--retry-delay", "3", "--connect-timeout", "30", "--max-time", "900",
-                  "-H", "Accept: application/octet-stream",
-                  "-H", "X-GitHub-Api-Version: 2022-11-28",
-                  "-H", "User-Agent: SR-EDITOR-CI",
-                  asset["url"], "-o", str(target)
-              ], check=True)
-              if not target.is_file() or target.stat().st_size == 0:
-                  raise SystemExit(f"Downloaded Box64 asset is empty: {name}")
-          archive = out / (prefix + ".tar.gz")
-          manifest = out / (prefix + ".sha256")
-          subprocess.run(["gzip", "-t", str(archive)], check=True)
-          rows = manifest.read_text().splitlines()
+          mapfile -t archives < <(find dist/box64-bundle -maxdepth 1 -type f -name 'box64-bundle-x86-libs-*.tar.gz')
+          [[ "${#archives[@]}" -eq 1 ]] || { echo "Expected exactly one Box64 library archive." >&2; exit 1; }
+          archive="${archives[0]}"
+          manifest="${archive%.tar.gz}.sha256"
+          test -s "$archive"
+          test -s "$manifest"
+          gzip -t "$archive"
+          python3 - "$manifest" <<'PY'
+          import pathlib, re, sys
+          rows = pathlib.Path(sys.argv[1]).read_text().splitlines()
           if not rows:
               raise SystemExit("Box64 checksum manifest is empty")
           for row in rows:
               parts = row.strip().split(maxsplit=1)
-              if len(parts) != 2 or len(parts[0]) != 64:
+              if len(parts) != 2 or not re.fullmatch(r"[0-9a-fA-F]{64}", parts[0]):
                   raise SystemExit(f"Malformed Box64 checksum entry: {row!r}")
               name = parts[1].lstrip("*").strip()
               path = pathlib.PurePosixPath(name)
               if path.is_absolute() or ".." in path.parts:
                   raise SystemExit(f"Unsafe path in Box64 checksum manifest: {name}")
-          print(f"PASS: downloaded Box64 {release['tag_name']}; archive gzip and manifest syntax valid")
+          print(f"PASS: restored and inspected {archive}; checksum manifest is well-formed")
           PY
-      - name: Save Box64 bundle for runtime stage
-        uses: actions/upload-artifact@v4
-        with:
-          name: diagnostics-box64-bundle
-          path: dist/box64-bundle/*
-          if-no-files-found: error
-          retention-days: 7
 
   runtime:
     name: '05 · Build and smoke-test Ubuntu ARM64 runtime'
