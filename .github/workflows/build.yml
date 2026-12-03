@@ -133,7 +133,7 @@ jobs:
         with:
           platforms: arm64
 
-      - name: Download Box64 Ubuntu x86 library bundle
+      - name: Download Box64 x86 library bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -146,7 +146,7 @@ jobs:
           import json, pathlib, subprocess, sys
           release = json.loads(pathlib.Path(sys.argv[1]).read_text())
           out = pathlib.Path(sys.argv[2])
-          prefix = f"box64-bundle-x86-libs-ubuntu-{release['tag_name']}"
+          prefix = f"box64-bundle-x86-libs-{release['tag_name']}"
           assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
           for suffix in (".tar.gz", ".sha256"):
               name = prefix + suffix
