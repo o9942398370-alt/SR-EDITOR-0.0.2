@@ -15,7 +15,14 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   build-essential cmake python3 git curl ca-certificates debootstrap xz-utils unzip \
-  libzstd-dev libunwind-dev libcap-dev libssl-dev zlib1g-dev
+  libzstd-dev libunwind-dev libcap-dev libssl-dev zlib1g-dev util-linux
+
+cleanup_proc_mount() {
+  if mountpoint -q "$ROOTFS/proc" 2>/dev/null; then
+    umount "$ROOTFS/proc" || umount -l "$ROOTFS/proc" || true
+  fi
+}
+trap cleanup_proc_mount EXIT
 
 rm -rf "$WORK"
 mkdir -p "$WORK" "$OUT"
@@ -56,6 +63,13 @@ chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -euc '
   apt-get clean
   rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 '
+
+# Do not let the host-side archive include the container's live proc filesystem.
+cleanup_proc_mount
+if mountpoint -q "$ROOTFS/proc"; then
+  echo "The proc filesystem is still mounted; refusing to archive the runtime rootfs." >&2
+  exit 1
+fi
 
 # Add x86_64 Ubuntu libraries needed by Linux programs translated by Box64.
 sed -i 's/bundle_name="box64-bundle-x86-libs${variant:+-${variant}}"/bundle_name="box64-bundle-x86-libs"/' "$BOX_SRC/bundle/box64-bundle-x86-libs.sh"
