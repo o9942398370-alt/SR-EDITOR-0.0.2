@@ -78,12 +78,12 @@ if [[ -n "${BOX64_BUNDLE_DIR:-}" ]]; then
     echo "Pre-downloaded Box64 Ubuntu library checksums are missing" >&2
     exit 1
   }
-  # Verify the downloaded archive in the mounted bundle directory before extraction.
-  (
-    cd "$BOX64_BUNDLE_DIR"
-    sha256sum --check "$(basename "$BUNDLE_CHECKSUMS")"
-  )
+  # The upstream .sha256 file is a manifest for files inside the extracted bundle.
   tar -xzf "$BUNDLE_ARCHIVE" -C "$ROOTFS"
+  (
+    cd "$ROOTFS"
+    sha256sum --check --quiet "$BUNDLE_CHECKSUMS"
+  )
 else
   # Fallback for manual builds outside GitHub Actions.
   sed -i 's/bundle_name="box64-bundle-x86-libs${variant:+-${variant}}"/bundle_name="box64-bundle-x86-libs"/' "$BOX_SRC/bundle/box64-bundle-x86-libs.sh"
