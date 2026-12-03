@@ -64,13 +64,6 @@ chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -euc '
   rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 '
 
-# Do not let the host-side archive include the container's live proc filesystem.
-cleanup_proc_mount
-if mountpoint -q "$ROOTFS/proc"; then
-  echo "The proc filesystem is still mounted; refusing to archive the runtime rootfs." >&2
-  exit 1
-fi
-
 # Add x86_64 Ubuntu libraries needed by Linux programs translated by Box64.
 sed -i 's/bundle_name="box64-bundle-x86-libs${variant:+-${variant}}"/bundle_name="box64-bundle-x86-libs"/' "$BOX_SRC/bundle/box64-bundle-x86-libs.sh"
 DESTDIR="$ROOTFS" "$BOX_SRC/bundle/box64-bundle-x86-libs.sh" --install --variant ubuntu
@@ -79,6 +72,13 @@ DESTDIR="$ROOTFS" "$BOX_SRC/bundle/box64-bundle-x86-libs.sh" --install --variant
 # its ARM64 Java runtime or the Box64 emulator itself.
 chroot "$ROOTFS" /usr/bin/java -version
 chroot "$ROOTFS" /usr/local/bin/box64 --version
+
+# Keep proc available while validating the guest runtime, then unmount it before tar.
+cleanup_proc_mount
+if mountpoint -q "$ROOTFS/proc"; then
+  echo "The proc filesystem is still mounted; refusing to archive the runtime rootfs." >&2
+  exit 1
+fi
 
 # PRoot will create/update this file from Android's active network DNS servers at launch.
 rm -f "$ROOTFS/etc/resolv.conf"
