@@ -157,7 +157,8 @@ jobs:
               # Reuse artifacts only when all non-build-workflow source files are unchanged.
               check = subprocess.run([
                   "git", "diff", "--quiet", source, current, "--", ".",
-                  ":(exclude).github/workflows/build.yml"
+                  ":(exclude).github/workflows/build.yml",
+                  ":(exclude)scripts/check-project.sh"
               ])
               if check.returncode == 0:
                   print(run["id"])

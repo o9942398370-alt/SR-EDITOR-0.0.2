@@ -34,6 +34,7 @@ runtime_java = (root / 'app/src/main/java/dev/servers/app/RuntimeInstaller.java'
 runtime_sh = (root / 'scripts/build-runtime-arm64.sh').read_text()
 workflow = (root / '.github/workflows/build.yml').read_text()
 readme = (root / 'README.md').read_text()
+diagnostics_workflow = (root / '.github/workflows/diagnostics.yml').read_text()
 main_activity = (root / 'app/src/main/java/dev/servers/app/MainActivity.java').read_text()
 strings = (root / 'app/src/main/res/values/strings.xml').read_text()
 
@@ -50,7 +51,10 @@ assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtim
 assert 'cleanup_proc_mount' in runtime_sh and 'util-linux' in runtime_sh, 'Runtime build must reliably unmount proc'
 assert 'refusing to archive' in runtime_sh, 'Runtime archive must reject an active proc mount'
 assert 'BOX64_BUNDLE_DIR' in runtime_sh and 'sha256sum --check' in runtime_sh, 'Runtime must install and verify the host-downloaded Box64 bundle'
-assert 'Download Box64 x86 library bundle' in workflow, 'Workflow must download the Box64 bundle outside QEMU'
+assert 'Download Box64 x86 library bundle' in diagnostics_workflow, 'Diagnostics workflow must download the Box64 bundle outside QEMU'
+assert 'diagnostics-box64-bundle' in diagnostics_workflow, 'Diagnostics workflow must save the verified Box64 bundle'
+assert 'Locate reusable successful diagnostics artifacts' in workflow, 'Production workflow must reuse validated diagnostics artifacts'
+assert 'diagnostics-proot-arm64' in workflow and 'diagnostics-runtime-arm64' in workflow, 'Production workflow must restore validated PRoot and runtime artifacts'
 assert 'actions: write' in workflow and 'deleteWorkflowRun' in workflow, 'Workflow must clean older runs using the Actions API'
 assert 'cancel-in-progress: true' in workflow, 'A new workflow must be able to replace a stuck run'
 assert 'text(\"servers\", 22' in main_activity, 'Original screen title must remain servers'
