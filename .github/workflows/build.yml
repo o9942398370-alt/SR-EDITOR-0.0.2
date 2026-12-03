@@ -32,6 +32,11 @@ jobs:
             core.info(`Found ${runs.length} workflow run(s); preserving current run ${currentRunId}.`);
             for (const run of runs) {
               if (run.id === currentRunId) continue;
+              // Never cancel or delete runs belonging to the separate staged-diagnostics workflow.
+              if (run.path !== ".github/workflows/build.yml") {
+                core.info("Preserving run " + run.id + " from workflow path " + run.path + ".");
+                continue;
+              }
 
               if (run.status !== "completed") {
                 try {

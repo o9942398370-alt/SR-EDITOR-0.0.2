@@ -1,0 +1,300 @@
+name: SR-EDITOR 0.0.2 — staged diagnostics
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '.github/workflows/diagnostics.yml'
+      - 'scripts/**'
+      - 'app/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'vendor/**'
+
+permissions:
+  contents: read
+
+# Keep these diagnostic runs independent from the production build workflow.
+concurrency:
+  group: sr-editor-diagnostics-\${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_NDK_VERSION: '29.0.14206865'
+  DROIDNATIVE_COMMIT: fa591010d6e33adbf5a79178b874fd4abdc58931
+
+jobs:
+  preflight:
+    name: '01 · Source and project checks'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Validate source, manifest, scripts, version, and bundled Box64 source
+        run: bash scripts/check-project.sh
+
+  android-sdk:
+    name: '02 · Android SDK and NDK installation'
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install and verify Android packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;\${ANDROID_NDK_VERSION}"
+          test -d "$ANDROID_SDK_ROOT/platforms/android-35"
+          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
+          test -d "$ANDROID_SDK_ROOT/ndk/\${ANDROID_NDK_VERSION}"
+          java -version
+          sdkmanager --list_installed | grep -E 'platforms;android-35|build-tools;35.0.0|ndk;'
+
+  native-proot:
+    name: '03 · Build Android ARM64 PRoot and loader'
+    needs: android-sdk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "ndk;\${ANDROID_NDK_VERSION}"
+      - name: Build DroidNative PRoot
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y binutils
+          git clone https://github.com/DroidNative/DroidNativeApp.git "$RUNNER_TEMP/droidnative"
+          git -C "$RUNNER_TEMP/droidnative" checkout "$DROIDNATIVE_COMMIT"
+          ANDROID_NDK="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION" \
+            bash "$RUNNER_TEMP/droidnative/native-host/build.sh" arm64-v8a
+          mkdir -p dist/proot
+          cp "$RUNNER_TEMP/droidnative/app/src/main/jniLibs/arm64-v8a/libproot.so" dist/proot/
+          cp "$RUNNER_TEMP/droidnative/app/src/main/jniLibs/arm64-v8a/libproot-loader.so" dist/proot/
+          test -s dist/proot/libproot.so
+          test -s dist/proot/libproot-loader.so
+          readelf -h dist/proot/libproot.so | grep -q 'AArch64'
+          readelf -h dist/proot/libproot-loader.so | grep -q 'AArch64'
+      - name: Save native libraries for the APK stage
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-proot-arm64
+          path: dist/proot/*.so
+          if-no-files-found: error
+          retention-days: 7
+
+  box64-bundle:
+    name: '04 · Download and inspect upstream Box64 libraries'
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Download Box64 release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/box64-bundle
+          curl -4 -fL --retry 8 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 900 \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/ptitSeb/box64/releases/latest \
+            -o "$RUNNER_TEMP/box64-release.json"
+          python3 - "$RUNNER_TEMP/box64-release.json" dist/box64-bundle <<'PY'
+          import json, pathlib, subprocess, sys
+          release = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          out = pathlib.Path(sys.argv[2])
+          prefix = f"box64-bundle-x86-libs-{release['tag_name']}"
+          assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
+          for suffix in (".tar.gz", ".sha256"):
+              name = prefix + suffix
+              url = assets.get(name)
+              if not url:
+                  raise SystemExit(f"Missing Box64 release asset: {name}")
+              target = out / name
+              subprocess.run([
+                  "curl", "-4", "-fL", "--retry", "8", "--retry-all-errors",
+                  "--retry-delay", "3", "--connect-timeout", "30", "--max-time", "900",
+                  url, "-o", str(target)
+              ], check=True)
+              if not target.is_file() or target.stat().st_size == 0:
+                  raise SystemExit(f"Downloaded Box64 asset is empty: {name}")
+          archive = out / (prefix + ".tar.gz")
+          manifest = out / (prefix + ".sha256")
+          subprocess.run(["gzip", "-t", str(archive)], check=True)
+          rows = manifest.read_text().splitlines()
+          if not rows:
+              raise SystemExit("Box64 checksum manifest is empty")
+          for row in rows:
+              parts = row.strip().split(maxsplit=1)
+              if len(parts) != 2 or len(parts[0]) != 64:
+                  raise SystemExit(f"Malformed Box64 checksum entry: {row!r}")
+              name = parts[1].lstrip("*").strip()
+              path = pathlib.PurePosixPath(name)
+              if path.is_absolute() or ".." in path.parts:
+                  raise SystemExit(f"Unsafe path in Box64 checksum manifest: {name}")
+          print(f"PASS: downloaded Box64 {release['tag_name']}; archive gzip and manifest syntax valid")
+          PY
+      - name: Save Box64 bundle for runtime stage
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-box64-bundle
+          path: dist/box64-bundle/*
+          if-no-files-found: error
+          retention-days: 7
+
+  runtime:
+    name: '05 · Build and smoke-test Ubuntu ARM64 runtime'
+    needs: box64-bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Enable ARM64 Docker builds
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Download Box64 bundle from stage 04
+        uses: actions/download-artifact@v4
+        with:
+          name: diagnostics-box64-bundle
+          path: dist/box64-bundle
+      - name: Build runtime using the production script
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged --platform linux/arm64 \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$GITHUB_WORKSPACE/dist/box64-bundle:/bundle:ro" \
+            -e BOX64_BUNDLE_DIR=/bundle -w /work \
+            ubuntu:24.04 bash /work/scripts/build-runtime-arm64.sh
+      - name: Verify runtime archive, checksum, and required executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/runtime-arm64-v0.0.2.tar.xz
+          test -s dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          sha256sum --check dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          tar -tJf dist/runtime-arm64-v0.0.2.tar.xz > "$RUNNER_TEMP/runtime-files.txt"
+          grep -Eq '^\./usr/bin/java$|^usr/bin/java$' "$RUNNER_TEMP/runtime-files.txt"
+          grep -Eq '^\./usr/local/bin/box64$|^usr/local/bin/box64$' "$RUNNER_TEMP/runtime-files.txt"
+          echo "PASS: runtime archive contains Java and Box64"
+      - name: Save verified runtime for APK stage
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-runtime-arm64
+          path: |
+            dist/runtime-arm64-v0.0.2.tar.xz
+            dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  apk:
+    name: '06 · Assemble unsigned Android APK'
+    needs: [native-proot, runtime]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android SDK and NDK components
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;\${ANDROID_NDK_VERSION}"
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Restore native PRoot libraries
+        uses: actions/download-artifact@v4
+        with:
+          name: diagnostics-proot-arm64
+          path: app/src/main/jniLibs/arm64-v8a
+      - name: Restore and verify runtime artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: diagnostics-runtime-arm64
+          path: dist
+      - name: Build APK without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s app/src/main/jniLibs/arm64-v8a/libproot.so
+          test -s app/src/main/jniLibs/arm64-v8a/libproot-loader.so
+          sha256sum --check dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
+          mkdir -p dist/apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/apk/SR-EDITOR-0.0.2-unsigned.apk
+          sha256sum dist/apk/SR-EDITOR-0.0.2-unsigned.apk > dist/apk/SR-EDITOR-0.0.2-unsigned.apk.sha256
+          test -s dist/apk/SR-EDITOR-0.0.2-unsigned.apk
+      - name: Save diagnostic APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-unsigned-apk
+          path: dist/apk/*
+          if-no-files-found: error
+          retention-days: 7
+
+  apk-validation:
+    name: '07 · Validate APK package and embedded native libraries'
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android build tools
+        run: sdkmanager "build-tools;35.0.0"
+      - name: Download diagnostic APK
+        uses: actions/download-artifact@v4
+        with:
+          name: diagnostics-unsigned-apk
+          path: dist/apk
+      - name: Inspect package metadata, ZIP integrity, and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=dist/apk/SR-EDITOR-0.0.2-unsigned.apk
+          test -s "$APK"
+          sha256sum --check dist/apk/SR-EDITOR-0.0.2-unsigned.apk.sha256
+          unzip -tq "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | tee "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "package: name='dev.servers.app' versionCode='1' versionName='0.0.2'" "$RUNNER_TEMP/apk-badging.txt"
+          unzip -l "$APK" | grep -F 'lib/arm64-v8a/libproot.so'
+          unzip -l "$APK" | grep -F 'lib/arm64-v8a/libproot-loader.so'
+          echo "PASS: unsigned APK is a valid ZIP, has the expected package/version, and includes ARM64 PRoot libraries"
