@@ -78,7 +78,7 @@ assert 'actions: write' in workflow and 'deleteWorkflowRun' in workflow, 'Workfl
 assert 'cancel-in-progress: true' in workflow, 'A new workflow must be able to replace a stuck run'
 assert 'text("◯", 22' in main_activity, 'App header must show the requested circle name'
 assert 'addText("◯ " + BuildConfig.VERSION_NAME + " · ARM64"' in main_activity, 'About line must omit the version code and old product name'
-assert 'No public runtime download is used.' in main_activity, 'Runtime must be described as bundled, not downloaded'
+assert 'First launch works offline' in main_activity, 'First use must work without a public runtime download'
 assert '<string name="app_name">◯</string>' in strings, 'Launcher label must be the requested circle name'
 assert 'app/src/main/assets/runtime-arm64.tar.xz' in workflow, 'Production APK must bundle the runtime asset'
 assert 'Embed the verified runtime inside the APK' in workflow, 'Production workflow must embed the runtime'

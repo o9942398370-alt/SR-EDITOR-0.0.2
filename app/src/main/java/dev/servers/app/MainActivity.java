@@ -286,7 +286,7 @@ public final class MainActivity extends Activity {
         log.setPadding(dp(10), dp(8), dp(10), dp(8));
         log.setBackground(round(0xff080808, BORDER, 10));
         log.setText(readLog(server));
-        log.setMaxLines(9);
+        log.setMaxLines(14);
         log.setVerticalScrollBarEnabled(true);
         currentParent().addView(log, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(155)));
 

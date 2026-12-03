@@ -196,7 +196,7 @@ public final class ServerRuntimeService extends Service {
         Running current = running.get(key);
         if (current != null) {
             try {
-                // Ask Bedrock/Java to stop cleanly before forcing the process to exit.
+                // Ask Bedrock to stop cleanly before forcing the process to exit.
                 current.process.getOutputStream().write("stop\n".getBytes(StandardCharsets.UTF_8));
                 current.process.getOutputStream().flush();
                 if (!current.process.waitFor(5, TimeUnit.SECONDS)) {
