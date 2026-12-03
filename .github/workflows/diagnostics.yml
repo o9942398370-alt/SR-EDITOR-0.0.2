@@ -240,7 +240,7 @@ jobs:
               path = pathlib.PurePosixPath(name)
               if path.is_absolute() or ".." in path.parts:
                   raise SystemExit(f"Unsafe path in Box64 checksum manifest: {name}")
-          print(f"PASS: restored and inspected {archive}; checksum manifest is well-formed")
+          print(f"PASS: inspected Box64 archive and checksum manifest: {pathlib.Path(sys.argv[1]).name}")
           PY
 
   runtime:
