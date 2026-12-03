@@ -18,6 +18,7 @@ permissions:
   contents: read
 
 # Keep these diagnostic runs independent from the production build workflow.
+# App release metadata: 0.0.5 (versionCode 4).
 concurrency:
   group: sr-editor-diagnostics-${{ github.ref }}
   cancel-in-progress: true
