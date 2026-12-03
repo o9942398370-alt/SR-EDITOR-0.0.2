@@ -1,4 +1,4 @@
-name: ◯ 0.0.4 — staged diagnostics
+name: ◯ 0.0.5 — staged diagnostics
 
 on:
   workflow_dispatch:
@@ -343,9 +343,9 @@ jobs:
           sha256sum --check dist/runtime-arm64-v0.0.4.tar.xz.sha256
           gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
           mkdir -p dist/apk
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/apk/circle-0.0.4-unsigned.apk
-          sha256sum dist/apk/circle-0.0.4-unsigned.apk > dist/apk/circle-0.0.4-unsigned.apk.sha256
-          test -s dist/apk/circle-0.0.4-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/apk/circle-0.0.5-unsigned.apk
+          sha256sum dist/apk/circle-0.0.5-unsigned.apk > dist/apk/circle-0.0.5-unsigned.apk.sha256
+          test -s dist/apk/circle-0.0.5-unsigned.apk
       - name: Save diagnostic APK
         uses: actions/upload-artifact@v4
         with:
@@ -375,12 +375,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK=dist/apk/circle-0.0.4-unsigned.apk
+          APK=dist/apk/circle-0.0.5-unsigned.apk
           test -s "$APK"
-          sha256sum --check dist/apk/circle-0.0.4-unsigned.apk.sha256
+          sha256sum --check dist/apk/circle-0.0.5-unsigned.apk.sha256
           unzip -tq "$APK"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | tee "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "package: name='dev.servers.app' versionCode='3' versionName='0.0.4'" "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "package: name='dev.servers.app' versionCode='4' versionName='0.0.5'" "$RUNNER_TEMP/apk-badging.txt"
           unzip -l "$APK" | grep -F 'lib/arm64-v8a/libproot.so'
           unzip -l "$APK" | grep -F 'lib/arm64-v8a/libproot-loader.so'
           echo "PASS: unsigned APK is a valid ZIP, has the expected package/version, and includes ARM64 PRoot libraries"
