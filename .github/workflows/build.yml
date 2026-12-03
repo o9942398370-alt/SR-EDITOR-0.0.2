@@ -123,6 +123,30 @@ jobs:
           yes | sdkmanager --licenses >/dev/null
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
 
+      - name: Package Android apksigner for local signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          [[ -n "$SDK_ROOT" ]] || { echo "Android SDK root is not configured." >&2; exit 1; }
+          BUILD_TOOLS="$SDK_ROOT/build-tools/35.0.0"
+          test -x "$BUILD_TOOLS/apksigner"
+          test -d "$BUILD_TOOLS/lib"
+          mkdir -p "$RUNNER_TEMP/apksigner-package/tools"
+          cp "$BUILD_TOOLS/apksigner" "$RUNNER_TEMP/apksigner-package/tools/apksigner"
+          cp -a "$BUILD_TOOLS/lib" "$RUNNER_TEMP/apksigner-package/tools/lib"
+          chmod 755 "$RUNNER_TEMP/apksigner-package/tools/apksigner"
+          "$RUNNER_TEMP/apksigner-package/tools/apksigner" version
+          tar -czf "$RUNNER_TEMP/apksigner-tools-linux.tar.gz" -C "$RUNNER_TEMP/apksigner-package" .
+
+      - name: Upload apksigner host tool
+        uses: actions/upload-artifact@v4
+        with:
+          name: apksigner-host-linux-35.0.0
+          path: ${{ runner.temp }}/apksigner-tools-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Locate reusable successful diagnostics artifacts
         id: diagnostics
         shell: bash
