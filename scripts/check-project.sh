@@ -115,4 +115,4 @@ unzip -q vendor/box64-main.zip -d "$TMP"
 BOX_VERSION="$(awk '/BOX64_MAJOR/{major=$3} /BOX64_MINOR/{minor=$3} /BOX64_REVISION/{patch=$3} END{gsub(/[^0-9]/,"",major);gsub(/[^0-9]/,"",minor);gsub(/[^0-9]/,"",patch);print major "." minor "." patch}' "$TMP/box64-main/src/box64version.h")"
 [[ "$BOX_VERSION" == "0.4.5" ]] || { echo "Unexpected bundled Box64 version: $BOX_VERSION" >&2; exit 1; }
 
-echo "◯ 0.0.4 preflight: PASS (version, manifest, bundled runtime, scripts, and no private signing files)."
+echo "◯ 0.0.5 preflight: PASS (version, manifest, bundled runtime, scripts, and no private signing files)."
