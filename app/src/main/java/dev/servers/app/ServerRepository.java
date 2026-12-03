@@ -71,9 +71,12 @@ public final class ServerRepository {
         ensureDirectory(staging);
         try {
             copyDocumentDirectory(source, staging, context.getContentResolver());
-            if (findRunnableRoot(staging, 5) == null) {
+            File serverRoot = findRunnableRoot(staging, 5);
+            if (serverRoot == null) {
                 throw new IOException("No start.sh, bedrock_server or .jar server was found in the selected folder");
             }
+            String launchIssue = getLaunchIssue(serverRoot);
+            if (launchIssue != null) throw new IOException(launchIssue);
             if (!staging.renameTo(target)) throw new IOException("Could not finish copying the server folder");
             return target;
         } catch (Exception error) {
@@ -92,6 +95,8 @@ public final class ServerRepository {
             unzipSafely(raw, staging);
             File serverRoot = findRunnableRoot(staging, 6);
             if (serverRoot == null) throw new IOException("The ZIP does not contain start.sh, bedrock_server or a .jar server");
+            String launchIssue = getLaunchIssue(serverRoot);
+            if (launchIssue != null) throw new IOException(launchIssue);
             File target = uniqueDirectory(serversDir, safe);
             if (serverRoot.equals(staging)) {
                 if (!staging.renameTo(target)) throw new IOException("Could not move the imported build");
@@ -126,6 +131,39 @@ public final class ServerRepository {
             if (error instanceof IOException) throw (IOException) error;
             throw new IOException("Pack import failed", error);
         }
+    }
+
+    /**
+     * A start.sh file alone is not proof that the server is runnable. Some world
+     * overlay ZIPs carry a tiny wrapper which expects the Bedrock server binary
+     * from an existing installation but do not include that binary themselves.
+     */
+    public static String getLaunchIssue(File serverRoot) {
+        if (serverRoot == null) return "The selected server folder is missing.";
+        File start = new File(serverRoot, "start.sh");
+        if (!start.isFile()) return null;
+        File metadata = new File(serverRoot, "SR-EDITOR-PACKAGE.json");
+        try (InputStream input = new java.io.FileInputStream(start);
+             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 256 * 1024) return "start.sh is unusually large; inspect it before importing this server.";
+                bytes.write(buffer, 0, count);
+            }
+            String script = bytes.toString("UTF-8");
+            if (script.contains("bedrock_server") && !new File(serverRoot, "bedrock_server").isFile()) {
+                if (metadata.isFile()) {
+                    return "This ZIP is a world/packs overlay, not a complete Bedrock server. Its start.sh requires ./bedrock_server, but the executable is missing. Import the folder of an installed Bedrock Dedicated Server (including bedrock_server), then merge this ZIP's worlds, behavior_packs, resource_packs and server.properties into that installation.";
+                }
+                return "start.sh requires ./bedrock_server, but that executable is missing from this server folder. Import the complete Bedrock Dedicated Server folder, including its bedrock_server executable.";
+            }
+        } catch (IOException error) {
+            return "Could not inspect start.sh: " + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+        }
+        return null;
     }
 
     public static File findRunnableRoot(File folder, int depth) {

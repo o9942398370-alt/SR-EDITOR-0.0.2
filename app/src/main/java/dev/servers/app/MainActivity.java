@@ -235,7 +235,7 @@ public final class MainActivity extends Activity {
         currentParent().addView(actions);
 
         addGap(8);
-        addText("Server console", 12, MUTED, true);
+        addText("Server console · submitted commands appear below", 12, MUTED, true);
         TextView log = new TextView(this);
         log.setTag("log:" + server.getAbsolutePath());
         log.setTextColor(0xffd5d5d5);

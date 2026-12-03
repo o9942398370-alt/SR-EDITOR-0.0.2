@@ -44,6 +44,12 @@ assert 'runtime-arm64-v0.0.2.tar.xz' not in app
 assert 'runtime-arm64.tar.xz' in runtime_java
 assert 'copyAsset(context, ARCHIVE_ASSET' in runtime_java
 assert 'RUNTIME_ASSET_URL' not in runtime_java and 'HttpURLConnection' not in runtime_java
+repository_java = (root / 'app/src/main/java/dev/servers/app/ServerRepository.java').read_text()
+runtime_service = (root / 'app/src/main/java/dev/servers/app/ServerRuntimeService.java').read_text()
+assert 'public static String getLaunchIssue(File serverRoot)' in repository_java, 'Server import must validate start.sh dependencies'
+assert 'world/packs overlay, not a complete Bedrock server' in repository_java, 'Overlay ZIPs must be rejected with a clear explanation'
+assert 'ServerRepository.getLaunchIssue(serverRoot)' in runtime_service, 'Server start must re-check required launch files'
+assert 'appendLog(folder, \"> \" + submitted)' in runtime_service, 'Submitted console commands must be echoed even if the server is stopped'
 assert 'runtime-arm64-v0.0.2.tar.xz' in runtime_sh
 assert 'runtime-arm64-v0.0.2.tar.xz' in workflow
 assert 'circle-0.0.3-unsigned.apk' in workflow

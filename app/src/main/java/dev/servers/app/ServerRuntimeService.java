@@ -118,6 +118,8 @@ public final class ServerRuntimeService extends Service {
             acquireWakeLock();
             File serverRoot = ServerRepository.findRunnableRoot(serverFolder, 6);
             if (serverRoot == null) throw new java.io.IOException("No supported server launch file was found.");
+            String launchIssue = ServerRepository.getLaunchIssue(serverRoot);
+            if (launchIssue != null) throw new java.io.IOException(launchIssue);
             File rootfs = RuntimeInstaller.ensureInstalled(this, stage -> appendLog(serverFolder, "[Runtime] " + stage));
             updateGuestDns(rootfs);
             File serverMount = new File(rootfs, "servers/current");
@@ -409,16 +411,17 @@ public final class ServerRuntimeService extends Service {
 
     private synchronized void inputInternal(File folder, String command) {
         if (command == null || command.trim().isEmpty()) return;
+        String submitted = command.trim();
+        appendLog(folder, "> " + submitted);
         Running server = running.get(folder.getAbsolutePath());
         if (server == null || !server.process.isAlive()) {
-            appendLog(folder, "[◯] Start this server before sending console commands.");
+            appendLog(folder, "[◯] Command recorded, but this server is not running. Start it before sending commands.");
             maybeStopService();
             return;
         }
         try {
-            server.process.getOutputStream().write((command + "\n").getBytes(StandardCharsets.UTF_8));
+            server.process.getOutputStream().write((submitted + "\n").getBytes(StandardCharsets.UTF_8));
             server.process.getOutputStream().flush();
-            appendLog(folder, "> " + command);
         } catch (Exception error) {
             appendLog(folder, "[Console input error] " + safeMessage(error));
         }
