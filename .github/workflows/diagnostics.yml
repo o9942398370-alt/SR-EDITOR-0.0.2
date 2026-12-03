@@ -93,7 +93,13 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y binutils
+          # Match the native build dependencies used by the proven production workflow.
+          sudo apt-get install -y build-essential git curl patch python3 \
+            libexpat1-dev xz-utils meson ninja-build rsync pkg-config \
+            unzip zip debootstrap qemu-user-static binfmt-support binutils
+          command -v meson
+          command -v ninja
+          command -v pkg-config
           git clone https://github.com/DroidNative/DroidNativeApp.git "$RUNNER_TEMP/droidnative"
           git -C "$RUNNER_TEMP/droidnative" checkout "$DROIDNATIVE_COMMIT"
           ANDROID_NDK="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION" \
