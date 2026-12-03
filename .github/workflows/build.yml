@@ -1,18 +1,10 @@
-name: ◯ 0.0.3
+name: ◯ 0.0.4
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ main, master ]
-    paths:
-      - '.github/workflows/build.yml'
-      - '.github/workflows/diagnostics.yml'
-      - 'app/**'
-      - 'scripts/**'
-      - 'vendor/**'
-      - 'build.gradle'
-      - 'settings.gradle'
-      - 'gradle.properties'
+  workflow_run:
+    workflows: ["◯ 0.0.4 — staged diagnostics"]
+    types: [completed]
 
 permissions: {}
 
@@ -88,13 +80,14 @@ jobs:
 
   build:
     needs: cleanup
-    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[cleanup-runs-only]')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
     permissions:
       actions: read
       contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
+      BUILD_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       ANDROID_NDK_VERSION: 29.0.14206865
       DROIDNATIVE_COMMIT: fa591010d6e33adbf5a79178b874fd4abdc58931
 
@@ -103,6 +96,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Run project preflight checks
         run: bash scripts/check-project.sh
@@ -155,7 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           API="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          git rev-list --max-count=30 "$GITHUB_SHA" > "$RUNNER_TEMP/ancestor-shas.txt"
+          git rev-list --max-count=30 "$BUILD_SOURCE_SHA" > "$RUNNER_TEMP/ancestor-shas.txt"
           curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GH_TOKEN" \
@@ -163,7 +157,7 @@ jobs:
             -H "User-Agent: SR-EDITOR-CI" \
             "$API/actions/runs?per_page=100" \
             -o "$RUNNER_TEMP/workflow-runs.json"
-          python3 - "$RUNNER_TEMP/workflow-runs.json" "$RUNNER_TEMP/ancestor-shas.txt" "$GITHUB_SHA" > "$RUNNER_TEMP/diagnostics-candidates.txt" <<'PY'
+          python3 - "$RUNNER_TEMP/workflow-runs.json" "$RUNNER_TEMP/ancestor-shas.txt" "$BUILD_SOURCE_SHA" > "$RUNNER_TEMP/diagnostics-candidates.txt" <<'PY'
           import json, pathlib, subprocess, sys
           runs = json.loads(pathlib.Path(sys.argv[1]).read_text()).get("workflow_runs", [])
           ancestors = set(pathlib.Path(sys.argv[2]).read_text().splitlines())
@@ -260,23 +254,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s dist/runtime-arm64-v0.0.2.tar.xz
-          test -s dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          test -s dist/runtime-arm64-v0.0.4.tar.xz
+          test -s dist/runtime-arm64-v0.0.4.tar.xz.sha256
           mkdir -p app/src/main/assets
-          install -m 0644 dist/runtime-arm64-v0.0.2.tar.xz app/src/main/assets/runtime-arm64.tar.xz
-          install -m 0644 dist/runtime-arm64-v0.0.2.tar.xz.sha256 app/src/main/assets/runtime-arm64.tar.xz.sha256
+          install -m 0644 dist/runtime-arm64-v0.0.4.tar.xz app/src/main/assets/runtime-arm64.tar.xz
+          install -m 0644 dist/runtime-arm64-v0.0.4.tar.xz.sha256 app/src/main/assets/runtime-arm64.tar.xz.sha256
 
       - name: Verify restored runtime archive
         shell: bash
         run: |
           set -euo pipefail
-          test -s dist/runtime-arm64-v0.0.2.tar.xz
-          test -s dist/runtime-arm64-v0.0.2.tar.xz.sha256
-          sha256sum --check dist/runtime-arm64-v0.0.2.tar.xz.sha256
-          tar -tJf dist/runtime-arm64-v0.0.2.tar.xz > "$RUNNER_TEMP/runtime-files.txt"
-          grep -Eq '^\./usr/bin/java$|^usr/bin/java$' "$RUNNER_TEMP/runtime-files.txt"
+          test -s dist/runtime-arm64-v0.0.4.tar.xz
+          test -s dist/runtime-arm64-v0.0.4.tar.xz.sha256
+          sha256sum --check dist/runtime-arm64-v0.0.4.tar.xz.sha256
+          tar -tJf dist/runtime-arm64-v0.0.4.tar.xz > "$RUNNER_TEMP/runtime-files.txt"
           grep -Eq '^\./usr/local/bin/box64$|^usr/local/bin/box64$' "$RUNNER_TEMP/runtime-files.txt"
-          echo "Restored runtime contains ARM64 Java and Box64."
+          echo "Restored runtime contains Box64 for Bedrock Dedicated Server."
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -288,32 +281,32 @@ jobs:
           set -euo pipefail
           gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
           mkdir -p dist
-          install -m 0644 app/build/outputs/apk/release/app-release-unsigned.apk dist/circle-0.0.3-unsigned.apk
-          sha256sum dist/circle-0.0.3-unsigned.apk > dist/circle-0.0.3-unsigned.apk.sha256
-          test -s dist/circle-0.0.3-unsigned.apk
+          install -m 0644 app/build/outputs/apk/release/app-release-unsigned.apk dist/circle-0.0.4-unsigned.apk
+          sha256sum dist/circle-0.0.4-unsigned.apk > dist/circle-0.0.4-unsigned.apk.sha256
+          test -s dist/circle-0.0.4-unsigned.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
           name: CIRCLE-APP-APK
           path: |
-            dist/circle-0.0.3-unsigned.apk
-            dist/circle-0.0.3-unsigned.apk.sha256
+            dist/circle-0.0.4-unsigned.apk
+            dist/circle-0.0.4-unsigned.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish APK and runtime release assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: circle-0.0.3-build-${{ github.run_number }}-${{ github.run_attempt }}
-          name: ◯ 0.0.3 build ${{ github.run_number }}.${{ github.run_attempt }}
+          tag_name: circle-0.0.4-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: ◯ 0.0.4 build ${{ github.run_number }}.${{ github.run_attempt }}
           overwrite_files: true
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
           make_latest: true
           draft: false
           prerelease: false
           files: |
-            dist/circle-0.0.3-unsigned.apk
-            dist/circle-0.0.3-unsigned.apk.sha256
+            dist/circle-0.0.4-unsigned.apk
+            dist/circle-0.0.4-unsigned.apk.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

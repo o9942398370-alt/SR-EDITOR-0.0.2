@@ -3,7 +3,7 @@ set -euo pipefail
 
 # This script is run inside an ARM64 Ubuntu 24.04 Docker container by GitHub Actions.
 # It builds Linux Box64 for the ARM64 guest, prepares an Ubuntu ARM64 rootfs,
-# installs OpenJDK 21 and the Box64 x86_64 library bundle, then creates the release asset.
+# installs the Box64 x86_64 library bundle required by Bedrock Dedicated Server, then creates the release asset.
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$ROOT/.runtime-build"
@@ -52,13 +52,12 @@ debootstrap --arch=arm64 --variant=minbase noble "$ROOTFS" http://ports.ubuntu.c
 cp "$BOX64_BIN" "$ROOTFS/usr/local/bin/box64"
 chmod 755 "$ROOTFS/usr/local/bin/box64"
 
-# Java is the ARM64 Linux build; x86_64 Bedrock Dedicated Server runs through Box64.
+# x86_64 Bedrock Dedicated Server runs through Box64 on the ARM64 guest.
 mount -t proc proc "$ROOTFS/proc"
 chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -euc '
   apt-get update
   apt-get install -y --no-install-recommends \
     bash ca-certificates coreutils procps tzdata \
-    openjdk-21-jre-headless \
     libstdc++6 libgcc-s1 libatomic1 zlib1g libcurl4t64 libssl3t64 libunwind8 libzstd1 libcap2
   apt-get clean
   rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
@@ -91,8 +90,7 @@ else
 fi
 
 # Fail the CI run here rather than publishing a runtime that cannot execute
-# its ARM64 Java runtime or the Box64 emulator itself.
-chroot "$ROOTFS" /usr/bin/java -version
+# the Box64 emulator itself.
 chroot "$ROOTFS" /usr/local/bin/box64 --version
 
 # Keep proc available while validating the guest runtime, then unmount it before tar.
@@ -107,12 +105,12 @@ rm -f "$ROOTFS/etc/resolv.conf"
 printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$ROOTFS/etc/resolv.conf"
 
 mkdir -p "$OUT"
-rm -f "$OUT/runtime-arm64-v0.0.2.tar.xz" "$OUT/runtime-arm64-v0.0.2.tar.xz.sha256"
-tar --numeric-owner --xattrs -C "$ROOTFS" -cJf "$OUT/runtime-arm64-v0.0.2.tar.xz" .
+rm -f "$OUT/runtime-arm64-v0.0.4.tar.xz" "$OUT/runtime-arm64-v0.0.4.tar.xz.sha256"
+tar --numeric-owner --xattrs -C "$ROOTFS" -cJf "$OUT/runtime-arm64-v0.0.4.tar.xz" .
 (
   cd "$ROOT"
-  sha256sum "dist/runtime-arm64-v0.0.2.tar.xz" > "dist/runtime-arm64-v0.0.2.tar.xz.sha256"
+  sha256sum "dist/runtime-arm64-v0.0.4.tar.xz" > "dist/runtime-arm64-v0.0.4.tar.xz.sha256"
 )
 
 echo "Runtime archive created:"
-ls -lh "$OUT/runtime-arm64-v0.0.2.tar.xz" "$OUT/runtime-arm64-v0.0.2.tar.xz.sha256"
+ls -lh "$OUT/runtime-arm64-v0.0.4.tar.xz" "$OUT/runtime-arm64-v0.0.4.tar.xz.sha256"

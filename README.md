@@ -1,35 +1,29 @@
-# ◯ 0.0.3
+# ◯ 0.0.4
 
-Android ARM64 Minecraft server manager.
+Android ARM64 Bedrock Dedicated Server manager.
 
-- App label: `◯`
-- Package: `dev.servers.app` (kept stable for update compatibility)
-- Version: `0.0.3` (versionCode 2)
-- Minimum Android: API 26
-- Architecture: ARM64
-- Build output: unsigned APK; sign locally with the same private PKCS12 keystore used for the previous release.
-- Runtime: Ubuntu ARM64, OpenJDK 21, Box64, Android PRoot and its loader are packaged with the APK.
+- App label: ◯
+- Package: dev.servers.app (kept stable for update compatibility)
+- Version: 0.0.4 (versionCode 3)
+- Minimum Android: API 26; architecture: ARM64
+- Build output: unsigned APK, signed locally with the existing private PKCS12 key.
+- Runtime: Ubuntu ARM64, Box64, Android PRoot and its loader. Java server support and OpenJDK guest runtime are removed.
 
-The app imports server folders, server ZIP files and Bedrock packs from folders/files selected on the device. It keeps imported server files and logs in its private app storage. Each server has its own process, status, console log and command input.
+The app manages Bedrock server folders, server properties, worlds, packs, logs and independent server consoles. New server configurations are created in the app-private home/servers folder. A configuration-only server still needs the actual Linux Bedrock Dedicated Server files (including bedrock_server) before it can start; the app does not download a server binary.
 
-**No public runtime download is used on the phone.** On the first server start, the app extracts the bundled Linux runtime into private storage and verifies its SHA-256 checksum. The app does not need Termux or a Termux intent. Android's Internet permission remains necessary for the Minecraft server itself to accept network connections.
+First use works offline. The Bedrock runtime is included inside the APK, extracted once to private app storage and SHA-256 verified. No runtime is downloaded from GitHub or another public server.
 
-The production APK is named `circle-0.0.3-unsigned.apk`. GitHub Actions also checks the APK archive and metadata. A physical-device test of actual Bedrock and Java server startup is still required; a successful APK build alone does not prove that every server binary will run.
+The Files tab manages the app's private storage and folders that the user grants through Android's Storage Access Framework. Android does not allow this app to browse other apps' private /data/data folders without root; Android may also restrict some shared folders.
 
-## Local signing on Android / Termux
+GitHub Actions runs the staged runtime diagnostics first. The production APK build starts automatically after those diagnostics pass. A successful build does not replace a real device test of a Bedrock server executable.
 
-Keep the private keystore outside the GitHub repository. To preserve update compatibility, use the same PKCS12 key that signed the earlier 0.0.2 APK.
+## Local signing
 
-```bash
-pkg install -y apksigner openjdk-21
-bash scripts/sign-apk-termux.sh \
-  ~/storage/downloads/SR-EDITOR-OUTPUT/circle-0.0.3-unsigned.apk \
-  ~/.private/sr-editor/app-keystore.p12 \
-  ~/.private/sr-editor/keystore-details.txt
+Keep app-keystore.p12 and its passwords outside the GitHub repository. To update the installed 0.0.3 release, use the same private key:
 
-bash scripts/verify-apk-signature.sh \
-  ~/storage/downloads/SR-EDITOR-OUTPUT/signed/circle-0.0.3-unsigned-signed.apk \
-  ~/.private/sr-editor/keystore-details.txt
-```
+    pkg install -y apksigner openjdk-21
+    bash scripts/sign-apk-termux.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/circle-0.0.4-unsigned.apk ~/.private/sr-editor/app-keystore.p12 ~/.private/sr-editor/keystore-details.txt
 
-Install only after Android `apksigner verify` succeeds and the certificate SHA-256 fingerprint matches the value in your private details file. Never upload the private keystore or its passwords to GitHub.
+    bash scripts/verify-apk-signature.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/signed/circle-0.0.4-unsigned-signed.apk ~/.private/sr-editor/keystore-details.txt
+
+Install only after Android apksigner verify succeeds and the certificate SHA-256 fingerprint matches your private key details. Never upload the private keystore or passwords to GitHub.

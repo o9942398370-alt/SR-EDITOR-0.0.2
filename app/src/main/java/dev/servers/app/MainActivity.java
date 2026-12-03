@@ -16,8 +16,12 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.MotionEvent;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -27,9 +31,14 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Arrays;
+import java.util.Comparator;
+import androidx.documentfile.provider.DocumentFile;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -37,6 +46,7 @@ public final class MainActivity extends Activity {
     private static final int PICK_SERVER_FOLDER = 101;
     private static final int PICK_BUILD_ZIP = 102;
     private static final int PICK_PACK = 103;
+    private static final int PICK_PHONE_STORAGE = 104;
     private static final int BLACK = Color.BLACK;
     private static final int WHITE = Color.WHITE;
     private static final int CARD = 0xff121212;
@@ -59,6 +69,10 @@ public final class MainActivity extends Activity {
     private ServerRepository repository;
     private SharedPreferences preferences;
     private int selectedTab = 0;
+    private File privateFileDirectory;
+    private DocumentFile phoneStorageRoot;
+    private DocumentFile phoneStorageDirectory;
+    private boolean browsingPhoneStorage = false;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -73,6 +87,15 @@ public final class MainActivity extends Activity {
             return;
         }
         preferences = getSharedPreferences("sr_editor", MODE_PRIVATE);
+        privateFileDirectory = repository.home();
+        String savedTree = preferences.getString("phone_storage_tree_uri", null);
+        if (savedTree != null) {
+            try {
+                Uri treeUri = Uri.parse(savedTree);
+                phoneStorageRoot = DocumentFile.fromTreeUri(this, treeUri);
+                phoneStorageDirectory = phoneStorageRoot;
+            } catch (Exception ignored) { }
+        }
         buildFrame();
         render();
         requestNotificationPermissionIfNeeded();
@@ -131,14 +154,14 @@ public final class MainActivity extends Activity {
 
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        String[] labels = {"Servers", "Builds", "Packs", "Settings"};
+        String[] labels = {"Servers", "Builds", "Packs", "Files", "Settings"};
         for (int i = 0; i < labels.length; i++) {
             final int tab = i;
             Button button = button(labels[i], true, false, v -> {
                 selectedTab = tab;
                 render();
             });
-            button.setTextSize(12);
+            button.setTextSize(10);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
             lp.setMargins(0, 0, dp(5), 0);
             tabs.addView(button, lp);
@@ -156,27 +179,35 @@ public final class MainActivity extends Activity {
     }
 
     private void render() {
-        if (repository == null || content == null) return;
+        if (repository == null || scroll == null) return;
+        content = (LinearLayout) scroll.getChildAt(0);
         content.removeAllViews();
         switch (selectedTab) {
             case 1: renderBuilds(); break;
             case 2: renderPacks(); break;
-            case 3: renderSettings(); break;
+            case 3: renderFiles(); break;
+            case 4: renderSettings(); break;
             default: renderServers(); break;
         }
+        View page = scroll.getChildAt(0);
+        page.setAlpha(0f);
+        page.setTranslationY(dp(8));
+        page.animate().alpha(1f).translationY(0f).setDuration(190).start();
     }
 
     private void renderServers() {
         section("Servers");
-        body("Each server gets its own process, Start/Stop controls and a separate live console. Supported entry points: start.sh, Bedrock bedrock_server and Java .jar.");
+        body("Independent Bedrock server processes, live console output and a separate auto-restart switch for each server.");
         addGap(8);
-        addButton("Import server folder", true, v -> pickServerFolder());
+        addButton("Create server", true, v -> showCreateServerChoice());
+        addGap(6);
+        addButton("Import Bedrock server folder", false, v -> pickServerFolder());
         addGap(12);
         List<File> servers = repository.scanServers();
         if (servers.isEmpty()) {
             cardStart();
             addText("No servers imported", 16, WHITE, true);
-            addText("Choose a folder that contains start.sh, bedrock_server or a server .jar. The app copies it into its private servers folder.", 13, MUTED, false);
+            addText("Choose a complete Bedrock Dedicated Server folder containing bedrock_server or a valid start.sh. It is copied into secure app-private storage.", 13, MUTED, false);
             cardEnd();
             return;
         }
@@ -189,6 +220,16 @@ public final class MainActivity extends Activity {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = text(server.getName(), 16, WHITE, true);
         heading.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Switch autoRestart = new Switch(this);
+        autoRestart.setText("Restart");
+        autoRestart.setTextColor(MUTED);
+        autoRestart.setTextSize(10);
+        autoRestart.setContentDescription("Automatically restart this server after an unexpected shutdown");
+        String restartKey = ServerRepository.autoRestartPreferenceKey(server);
+        autoRestart.setChecked(preferences.getBoolean(restartKey, false));
+        autoRestart.setOnCheckedChangeListener((control, checked) ->
+                preferences.edit().putBoolean(restartKey, checked).apply());
+        heading.addView(autoRestart);
         boolean running = isMarkedRunning(server);
         TextView stateChip = chip(running ? "Running" : "Stopped", running ? GREEN : BORDER);
         stateChip.setTag("status:" + server.getAbsolutePath());
@@ -196,8 +237,9 @@ public final class MainActivity extends Activity {
         currentParent().addView(heading);
 
         File runnableRoot = ServerRepository.findRunnableRoot(server, 6);
-        String launchType = runnableRoot == null ? "Unknown" : launchType(runnableRoot);
-        addText(launchType + " · " + (runnableRoot == null ? "No launch file" : runnableRoot.getAbsolutePath()), 11, MUTED, false);
+        boolean runnable = runnableRoot != null;
+        String launchType = runnable ? launchType(runnableRoot) : "Configuration only · Bedrock executable not added";
+        addText(launchType + " · " + (runnable ? runnableRoot.getAbsolutePath() : server.getAbsolutePath()), 11, MUTED, false);
         addGap(8);
 
         LinearLayout actions = new LinearLayout(this);
@@ -208,7 +250,7 @@ public final class MainActivity extends Activity {
             handler.postDelayed(this::render, 500);
         });
         start.setTag("button:start:" + server.getAbsolutePath());
-        start.setEnabled(!running);
+        start.setEnabled(!running && runnable);
         Button stop = button("Stop", true, false, v -> {
             ServerRuntimeService.stopServer(this, server);
             handler.postDelayed(this::render, 400);
@@ -281,11 +323,150 @@ public final class MainActivity extends Activity {
         hideKeyboard(input);
     }
 
-    private void renderBuilds() {
+    private void renderBuilds() {    private void showCreateServerChoice() {
+        new AlertDialog.Builder(this).setTitle("Create Bedrock server")
+                .setItems(new String[]{"Automatic · safe defaults and free ports", "Professional · custom settings"},
+                        (dialog, choice) -> {
+                            if (choice == 0) showAutomaticServerDialog();
+                            else showProfessionalServerDialog();
+                        }).show();
+    }
+
+    private EditText formInput(String hint, String value, boolean numeric) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setTextColor(WHITE);
+        input.setHintTextColor(MUTED);
+        input.setTextSize(14);
+        input.setHint(hint);
+        input.setText(value);
+        input.setPadding(dp(10), dp(6), dp(10), dp(6));
+        input.setBackground(round(0xff080808, BORDER, 8));
+        if (numeric) input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        return input;
+    }
+
+    private void addFormField(LinearLayout form, String label, View field) {
+        TextView title = text(label, 12, MUTED, true);
+        title.setPadding(0, dp(7), 0, dp(3));
+        form.addView(title);
+        form.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+    }
+
+    private Spinner formSpinner(String[] values, int selected) {
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(selected);
+        return spinner;
+    }
+
+    private CheckBox formCheck(String label, boolean checked) {
+        CheckBox box = new CheckBox(this);
+        box.setText(label);
+        box.setTextColor(WHITE);
+        box.setTextSize(13);
+        box.setChecked(checked);
+        return box;
+    }
+
+    private void saveCreatedServer(String name, int port, int portV6, int maxPlayers, String levelName,
+                                   String mode, String difficulty, boolean cheats, boolean online,
+                                   int viewDistance, int tickDistance, String permission, boolean texturePack) {
+        try {
+            File created = repository.createServer(name, port, portV6, maxPlayers, levelName,
+                    mode, difficulty, cheats, online, viewDistance, tickDistance, permission, texturePack);
+            toast("Server configuration created in private storage: " + created.getName());
+            selectedTab = 0;
+            privateFileDirectory = repository.home();
+            render();
+        } catch (Exception error) {
+            new AlertDialog.Builder(this).setTitle("Could not create server")
+                    .setMessage(error.getMessage()).setPositiveButton("OK", null).show();
+        }
+    }
+
+    private void showAutomaticServerDialog() {
+        EditText name = formInput("Server name", "Bedrock Server", false);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.addView(text("Uses an unused IPv4/IPv6 port pair and secure private app storage.", 12, MUTED, false));
+        addFormField(form, "Server name", name);
+        new AlertDialog.Builder(this).setTitle("Automatic server setup").setView(form)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create", (dialog, which) -> {
+                    try {
+                        int[] ports = repository.nextAvailablePortPair();
+                        saveCreatedServer(name.getText().toString().trim(), ports[0], ports[1],
+                                10, "world", "survival", "normal", false, true,
+                                12, 4, "member", false);
+                    } catch (Exception error) { toast("Port selection failed: " + error.getMessage()); }
+                }).show();
+    }
+
+    private void showProfessionalServerDialog() {
+        try {
+            int[] free = repository.nextAvailablePortPair();
+            LinearLayout form = new LinearLayout(this);
+            form.setOrientation(LinearLayout.VERTICAL);
+            form.setPadding(dp(12), dp(4), dp(12), dp(8));
+            EditText name = formInput("Server name", "Bedrock Server", false);
+            EditText port = formInput("IPv4 UDP port", String.valueOf(free[0]), true);
+            EditText portV6 = formInput("IPv6 UDP port", String.valueOf(free[1]), true);
+            EditText maxPlayers = formInput("Max players", "10", true);
+            EditText levelName = formInput("World folder name", "world", false);
+            EditText viewDistance = formInput("View distance (5–32)", "12", true);
+            EditText tickDistance = formInput("Tick distance (4–12)", "4", true);
+            Spinner mode = formSpinner(new String[]{"survival", "creative", "adventure"}, 0);
+            Spinner difficulty = formSpinner(new String[]{"peaceful", "easy", "normal", "hard"}, 2);
+            Spinner permission = formSpinner(new String[]{"visitor", "member", "operator"}, 1);
+            addFormField(form, "Server name", name);
+            addFormField(form, "IPv4 port", port);
+            addFormField(form, "IPv6 port", portV6);
+            addFormField(form, "Max players", maxPlayers);
+            addFormField(form, "World name", levelName);
+            addFormField(form, "Game mode", mode);
+            addFormField(form, "Difficulty", difficulty);
+            addFormField(form, "Default player permission", permission);
+            addFormField(form, "View distance", viewDistance);
+            addFormField(form, "Tick distance", tickDistance);
+            CheckBox cheats = formCheck("Allow cheats", false);
+            CheckBox online = formCheck("Online authentication", true);
+            CheckBox texture = formCheck("Require resource pack", false);
+            form.addView(cheats); form.addView(online); form.addView(texture);
+            ScrollView scroller = new ScrollView(this);
+            scroller.addView(form);
+            new AlertDialog.Builder(this).setTitle("Professional Bedrock settings").setView(scroller)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Create", (dialog, which) -> {
+                        try {
+                            saveCreatedServer(name.getText().toString().trim(),
+                                    Integer.parseInt(port.getText().toString().trim()),
+                                    Integer.parseInt(portV6.getText().toString().trim()),
+                                    Integer.parseInt(maxPlayers.getText().toString().trim()),
+                                    levelName.getText().toString().trim(),
+                                    String.valueOf(mode.getSelectedItem()),
+                                    String.valueOf(difficulty.getSelectedItem()),
+                                    cheats.isChecked(), online.isChecked(),
+                                    Integer.parseInt(viewDistance.getText().toString().trim()),
+                                    Integer.parseInt(tickDistance.getText().toString().trim()),
+                                    String.valueOf(permission.getSelectedItem()), texture.isChecked());
+                        } catch (Exception error) {
+                            new AlertDialog.Builder(this).setTitle("Invalid server settings")
+                                    .setMessage(error.getMessage()).setPositiveButton("OK", null).show();
+                        }
+                    }).show();
+        } catch (Exception error) {
+            toast("Could not find free ports: " + error.getMessage());
+        }
+    }
+
+
         section("Builds");
-        body("Import a Linux Bedrock server ZIP. It is extracted safely and added to Servers without overwriting your existing worlds.");
+        body("Import a complete Linux Bedrock Dedicated Server ZIP. Existing worlds in other server folders are not overwritten.");
         addGap(8);
-        addButton("Import server build ZIP", true, v -> pickArchive(PICK_BUILD_ZIP));
+        addButton("Import Bedrock server ZIP", true, v -> pickArchive(PICK_BUILD_ZIP));
         addGap(10);
         for (File server : repository.scanServers()) {
             cardStart();
@@ -321,7 +502,210 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void renderSettings() {
+    private void renderSettings() {    private void renderFiles() {
+        section("File manager");
+        body("Private storage is the safe default for servers, worlds and runtime files. Phone storage is accessible only in folders you explicitly grant through Android's folder picker.");
+        addGap(8);
+        LinearLayout modes = new LinearLayout(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
+        modes.addView(button("Private app storage", !browsingPhoneStorage, false, v -> {
+            browsingPhoneStorage = false;
+            privateFileDirectory = repository.home();
+            render();
+        }), new LinearLayout.LayoutParams(0, dp(42), 1f));
+        modes.addView(button("Phone storage", browsingPhoneStorage, false, v -> {
+            if (phoneStorageRoot == null) pickPhoneStorage();
+            else { browsingPhoneStorage = true; phoneStorageDirectory = phoneStorageRoot; render(); }
+        }), new LinearLayout.LayoutParams(0, dp(42), 1f));
+        currentParent().addView(modes);
+        addGap(8);
+        cardStart();
+        if (browsingPhoneStorage) {
+            addText(phoneStorageDirectory == null ? "Choose a phone folder" : String.valueOf(phoneStorageDirectory.getName()), 14, WHITE, true);
+            addText("Android controls which shared folders can be granted. Other apps' private /data/data folders are not accessible without root.", 11, MUTED, false);
+            addButton("Choose another phone folder", false, v -> pickPhoneStorage());
+            if (phoneStorageDirectory != null && phoneStorageRoot != null && !phoneStorageDirectory.getUri().equals(phoneStorageRoot.getUri())) {
+                addButton("Up", false, v -> {
+                    DocumentFile parent = phoneStorageDirectory.getParentFile();
+                    if (parent != null) { phoneStorageDirectory = parent; render(); }
+                    else { phoneStorageDirectory = phoneStorageRoot; render(); }
+                });
+            }
+            addButton("Create folder here", true, v -> createExternalFolder());
+            cardEnd();
+            renderExternalEntries();
+        } else {
+            addText("Private app storage", 14, WHITE, true);
+            addText(privateFileDirectory.getAbsolutePath(), 11, MUTED, false);
+            addText("This is inside the app's own data directory. New servers are created here automatically.", 11, MUTED, false);
+            if (!privateFileDirectory.equals(repository.home())) {
+                addButton("Up", false, v -> {
+                    File parent = privateFileDirectory.getParentFile();
+                    if (parent != null && (parent.equals(repository.home()) ||
+                            parent.getAbsolutePath().startsWith(repository.home().getAbsolutePath() + File.separator))) {
+                        privateFileDirectory = parent; render();
+                    } else { privateFileDirectory = repository.home(); render(); }
+                });
+            }
+            addButton("Create folder here", true, v -> createPrivateFolder());
+            cardEnd();
+            renderPrivateEntries();
+        }
+    }
+
+    private void pickPhoneStorage() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, PICK_PHONE_STORAGE);
+    }
+
+    private void renderPrivateEntries() {
+        File[] entries = privateFileDirectory.listFiles();
+        if (entries == null || entries.length == 0) {
+            cardStart(); addText("This folder is empty", 13, MUTED, false); cardEnd(); return;
+        }
+        Arrays.sort(entries, Comparator.comparing((File file) -> !file.isDirectory())
+                .thenComparing(file -> file.getName().toLowerCase(java.util.Locale.ROOT)));
+        for (File entry : entries) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = text((entry.isDirectory() ? "▰  " : "▤  ") + entry.getName(), 12, WHITE, true);
+            row.addView(label, new LinearLayout.LayoutParams(0, dp(42), 1f));
+            row.addView(button("⋯", false, false, v -> showPrivateFileActions(entry)),
+                    new LinearLayout.LayoutParams(dp(48), dp(38)));
+            if (entry.isDirectory()) label.setOnClickListener(v -> {
+                privateFileDirectory = entry;
+                render();
+            });
+            else label.setOnClickListener(v -> showPrivateFileActions(entry));
+            cardStart(); currentParent().addView(row); cardEnd();
+        }
+    }
+
+    private void renderExternalEntries() {
+        if (phoneStorageDirectory == null) return;
+        DocumentFile[] entries = phoneStorageDirectory.listFiles();
+        if (entries == null || entries.length == 0) {
+            cardStart(); addText("This phone folder is empty or not readable", 13, MUTED, false); cardEnd(); return;
+        }
+        Arrays.sort(entries, Comparator.comparing((DocumentFile file) -> !file.isDirectory())
+                .thenComparing(file -> String.valueOf(file.getName()).toLowerCase(java.util.Locale.ROOT)));
+        for (DocumentFile entry : entries) {
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = text((entry.isDirectory() ? "▰  " : "▤  ") + entry.getName(), 12, WHITE, true);
+            row.addView(label, new LinearLayout.LayoutParams(0, dp(42), 1f));
+            row.addView(button("⋯", false, false, v -> showExternalFileActions(entry)),
+                    new LinearLayout.LayoutParams(dp(48), dp(38)));
+            label.setOnClickListener(v -> {
+                if (entry.isDirectory()) { phoneStorageDirectory = entry; render(); }
+                else showExternalFileActions(entry);
+            });
+            cardStart(); currentParent().addView(row); cardEnd();
+        }
+    }
+
+    private void createPrivateFolder() {
+        EditText name = formInput("Folder name", "", false);
+        new AlertDialog.Builder(this).setTitle("Create private folder").setView(name)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create", (d, w) -> {
+                    String safe = ServerRepository.safeName(name.getText().toString(), "NewFolder");
+                    File folder = new File(privateFileDirectory, safe);
+                    if (!folder.mkdirs()) toast("Could not create folder.");
+                    render();
+                }).show();
+    }
+
+    private void createExternalFolder() {
+        if (phoneStorageDirectory == null) return;
+        EditText name = formInput("Folder name", "", false);
+        new AlertDialog.Builder(this).setTitle("Create phone folder").setView(name)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create", (d, w) -> {
+                    String safe = ServerRepository.safeName(name.getText().toString(), "NewFolder");
+                    if (phoneStorageDirectory.createDirectory(safe) == null) toast("Folder creation was blocked by the storage provider.");
+                    render();
+                }).show();
+    }
+
+    private void showPrivateFileActions(File item) {
+        String[] actions = item.isDirectory() ? new String[]{"Open", "Rename", "Delete"} : new String[]{"Rename", "Delete"};
+        new AlertDialog.Builder(this).setTitle(item.getName()).setItems(actions, (d, which) -> {
+            String action = actions[which];
+            if ("Open".equals(action)) { privateFileDirectory = item; render(); }
+            else if ("Rename".equals(action)) renamePrivateFile(item);
+            else if ("Delete".equals(action)) new AlertDialog.Builder(this).setTitle("Delete item?")
+                    .setMessage("This permanently deletes " + item.getName() + " from the app-private folder.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Delete", (x, y) -> {
+                        ServerRepository.deleteRecursively(item); render();
+                    }).show();
+        }).show();
+    }
+
+    private void renamePrivateFile(File item) {
+        EditText name = formInput("New name", item.getName(), false);
+        new AlertDialog.Builder(this).setTitle("Rename").setView(name)
+                .setNegativeButton("Cancel", null).setPositiveButton("Save", (d, w) -> {
+                    String safe = ServerRepository.safeName(name.getText().toString(), item.getName());
+                    File target = new File(item.getParentFile(), safe);
+                    if (target.exists() || !item.renameTo(target)) toast("Could not rename this item.");
+                    render();
+                }).show();
+    }
+
+    private void showExternalFileActions(DocumentFile item) {
+        String[] actions = item.isDirectory()
+                ? new String[]{"Open", "Rename", "Delete"}
+                : new String[]{"Copy into private storage", "Rename", "Delete"};
+        new AlertDialog.Builder(this).setTitle(item.getName()).setItems(actions, (d, which) -> {
+            String action = actions[which];
+            if ("Open".equals(action)) { phoneStorageDirectory = item; render(); }
+            else if ("Copy into private storage".equals(action)) copyExternalFileToPrivate(item);
+            else if ("Rename".equals(action)) {
+                EditText name = formInput("New name", item.getName(), false);
+                new AlertDialog.Builder(this).setTitle("Rename phone item").setView(name)
+                        .setNegativeButton("Cancel", null).setPositiveButton("Save", (x, y) -> {
+                            if (!item.renameTo(ServerRepository.safeName(name.getText().toString(), item.getName())))
+                                toast("The storage provider refused the rename.");
+                            render();
+                        }).show();
+            } else new AlertDialog.Builder(this).setTitle("Delete phone item?")
+                    .setMessage("Delete " + item.getName() + "? Android may restrict deletion for some folders.")
+                    .setNegativeButton("Cancel", null).setPositiveButton("Delete", (x, y) -> {
+                        if (!item.delete()) toast("The storage provider refused the delete.");
+                        render();
+                    }).show();
+        }).show();
+    }
+
+    private void copyExternalFileToPrivate(DocumentFile source) {
+        io.execute(() -> {
+            try {
+                File imports = new File(repository.home(), "imports");
+                if (!imports.isDirectory() && !imports.mkdirs()) throw new IOException("Could not create private imports folder.");
+                File target = new File(imports, ServerRepository.safeName(source.getName(), "imported-file"));
+                int suffix = 2;
+                while (target.exists()) target = new File(imports, ServerRepository.safeName(source.getName(), "file") + "." + suffix++);
+                final File finalTarget = target;
+                try (java.io.InputStream input = getContentResolver().openInputStream(source.getUri());
+                     FileOutputStream output = new FileOutputStream(finalTarget)) {
+                    if (input == null) throw new IOException("Could not read the selected phone file.");
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    output.getFD().sync();
+                }
+                runOnUiThread(() -> toast("Copied to private storage: " + finalTarget.getName()));
+            } catch (Exception error) {
+                runOnUiThread(() -> toast("Copy failed: " + error.getMessage()));
+            }
+        });
+    }
+
+
         section("Settings");
         cardStart();
         addText("Private app storage", 14, MUTED, true);
@@ -332,9 +716,9 @@ public final class MainActivity extends Activity {
         addGap(8);
         cardStart();
         addText("Linux runtime", 14, MUTED, true);
-        File marker = new File(repository.home(), "runtime-v0.0.2.ready");
+        File marker = new File(repository.home(), "runtime-v0.0.4.ready");
         addText(marker.isFile() ? "Installed" : "Included in APK · installs on first Start", 15, marker.isFile() ? GREEN : ORANGE, true);
-        addText("Ubuntu ARM64, Java 21 and Box64 are included inside this APK. The app extracts them into private storage on first Start and verifies the built-in SHA-256 checksum. No public runtime download is used.", 12, MUTED, false);
+        addText("The Bedrock ARM64 runtime and Box64 are bundled inside this APK. They are extracted once into private storage and checksum-verified. First launch works offline; no runtime download is used.", 12, MUTED, false);
         addButton("Install / repair runtime", true, v -> installRuntimeNow());
         cardEnd();
 
@@ -343,23 +727,21 @@ public final class MainActivity extends Activity {
         addText("Startup", 14, MUTED, true);
         Switch autoStart = toggle("Start all imported servers when the app opens", "auto_start_all", false);
         currentParent().addView(autoStart);
-        Switch autoRestart = toggle("Restart a server if it exits unexpectedly", "auto_restart", false);
-        currentParent().addView(autoRestart);
-        addText("Auto-restart is limited to five consecutive attempts for each server. A manual Stop does not trigger a restart.", 12, MUTED, false);
+        addText("Use the Restart switch beside each server name to enable unlimited automatic restarts for that server. Manual Stop never triggers a restart.", 12, MUTED, false);
         cardEnd();
 
         addGap(8);
         cardStart();
         addText("About", 14, MUTED, true);
         addText("◯ " + BuildConfig.VERSION_NAME + " · ARM64", 16, WHITE, true);
-        addText("Bedrock and Java Linux servers · Box64 x86_64 support · Independent server consoles", 12, MUTED, false);
+        addText("Bedrock Dedicated Server · Box64 x86_64 support · Private files · Independent consoles", 12, MUTED, false);
         cardEnd();
     }
 
     private void installRuntimeNow() {
         ProgressDialog dialog = new ProgressDialog(this);
         dialog.setTitle("Linux runtime");
-        dialog.setMessage("Preparing download…");
+        dialog.setMessage("Preparing bundled offline runtime…");
         dialog.setCancelable(false);
         dialog.show();
         io.execute(() -> {
@@ -373,7 +755,7 @@ public final class MainActivity extends Activity {
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     dialog.dismiss();
-                    new AlertDialog.Builder(this).setTitle("Runtime download failed")
+                    new AlertDialog.Builder(this).setTitle("Runtime installation failed")
                             .setMessage(error.getMessage()).setPositiveButton("OK", null).show();
                 });
             }
@@ -445,6 +827,18 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (requestCode == PICK_PHONE_STORAGE) {
+            try {
+                getContentResolver().takePersistableUriPermission(uri, data.getFlags()
+                        & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+                phoneStorageRoot = DocumentFile.fromTreeUri(this, uri);
+                phoneStorageDirectory = phoneStorageRoot;
+                browsingPhoneStorage = true;
+                preferences.edit().putString("phone_storage_tree_uri", uri.toString()).apply();
+                render();
+            } catch (Exception error) { toast("Could not open this phone folder: " + error.getMessage()); }
+            return;
+        }
         try {
             getContentResolver().takePersistableUriPermission(uri, data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
         } catch (SecurityException ignored) { }
@@ -503,9 +897,7 @@ public final class MainActivity extends Activity {
         if (new File(root, "start.sh").isFile()) return "Custom Linux start.sh";
         File bedrock = new File(root, "bedrock_server");
         if (bedrock.isFile()) return "Bedrock Dedicated Server · Box64 / ARM64";
-        File[] jars = root.listFiles((dir, name) -> name.toLowerCase().endsWith(".jar"));
-        if (jars != null && jars.length > 0) return "Java server · OpenJDK 21";
-        return "Unknown";
+        return "Bedrock server files missing";
     }
 
     private boolean isMarkedRunning(File server) {
@@ -517,11 +909,19 @@ public final class MainActivity extends Activity {
         File log = new File(repository.logsDirectory(), ServerRepository.logKey(server) + ".log");
         if (!log.isFile()) return "Waiting for server output…";
         try (FileInputStream in = new FileInputStream(log)) {
-            long skip = Math.max(0, log.length() - 12_000);
+            long skip = Math.max(0, log.length() - 24_000);
             in.skip(skip);
-            byte[] bytes = new byte[(int) Math.min(12_000, log.length())];
+            byte[] bytes = new byte[(int) Math.min(24_000, log.length())];
             int count = in.read(bytes);
-            return count <= 0 ? "Waiting for server output…" : new String(bytes, 0, count, StandardCharsets.UTF_8);
+            if (count <= 0) return "Waiting for server output…";
+            String[] lines = new String(bytes, 0, count, StandardCharsets.UTF_8).split("\\R");
+            int first = Math.max(0, lines.length - 14);
+            StringBuilder latest = new StringBuilder();
+            for (int i = first; i < lines.length; i++) {
+                if (latest.length() > 0) latest.append('\n');
+                latest.append(lines[i]);
+            }
+            return latest.toString();
         } catch (Exception ignored) { return "Could not read console log."; }
     }
 
@@ -602,6 +1002,14 @@ public final class MainActivity extends Activity {
         button.setPadding(dp(8), 0, dp(8), 0);
         button.setBackground(round(filled ? 0xff292929 : 0xff111111, filled ? 0xff353535 : BORDER, 10));
         button.setOnClickListener(listener);
+        button.setOnTouchListener((view, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                view.animate().scaleX(0.965f).scaleY(0.965f).setDuration(75).start();
+            } else if (event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(115).start();
+            }
+            return false;
+        });
         return button;
     }
 

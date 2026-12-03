@@ -1,4 +1,4 @@
-name: ◯ 0.0.3 — staged diagnostics
+name: ◯ 0.0.4 — staged diagnostics
 
 on:
   workflow_dispatch:
@@ -272,20 +272,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s dist/runtime-arm64-v0.0.2.tar.xz
-          test -s dist/runtime-arm64-v0.0.2.tar.xz.sha256
-          sha256sum --check dist/runtime-arm64-v0.0.2.tar.xz.sha256
-          tar -tJf dist/runtime-arm64-v0.0.2.tar.xz > "$RUNNER_TEMP/runtime-files.txt"
-          grep -Eq '^\./usr/bin/java$|^usr/bin/java$' "$RUNNER_TEMP/runtime-files.txt"
+          test -s dist/runtime-arm64-v0.0.4.tar.xz
+          test -s dist/runtime-arm64-v0.0.4.tar.xz.sha256
+          sha256sum --check dist/runtime-arm64-v0.0.4.tar.xz.sha256
+          tar -tJf dist/runtime-arm64-v0.0.4.tar.xz > "$RUNNER_TEMP/runtime-files.txt"
           grep -Eq '^\./usr/local/bin/box64$|^usr/local/bin/box64$' "$RUNNER_TEMP/runtime-files.txt"
-          echo "PASS: runtime archive contains Java and Box64"
+          echo "PASS: runtime archive contains Box64 for Bedrock Dedicated Server"
       - name: Save verified runtime for APK stage
         uses: actions/upload-artifact@v4
         with:
           name: diagnostics-runtime-arm64
           path: |
-            dist/runtime-arm64-v0.0.2.tar.xz
-            dist/runtime-arm64-v0.0.2.tar.xz.sha256
+            dist/runtime-arm64-v0.0.4.tar.xz
+            dist/runtime-arm64-v0.0.4.tar.xz.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -330,23 +329,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -s dist/runtime-arm64-v0.0.2.tar.xz
-          test -s dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          test -s dist/runtime-arm64-v0.0.4.tar.xz
+          test -s dist/runtime-arm64-v0.0.4.tar.xz.sha256
           mkdir -p app/src/main/assets
-          install -m 0644 dist/runtime-arm64-v0.0.2.tar.xz app/src/main/assets/runtime-arm64.tar.xz
-          install -m 0644 dist/runtime-arm64-v0.0.2.tar.xz.sha256 app/src/main/assets/runtime-arm64.tar.xz.sha256
+          install -m 0644 dist/runtime-arm64-v0.0.4.tar.xz app/src/main/assets/runtime-arm64.tar.xz
+          install -m 0644 dist/runtime-arm64-v0.0.4.tar.xz.sha256 app/src/main/assets/runtime-arm64.tar.xz.sha256
       - name: Build APK without signing
         shell: bash
         run: |
           set -euo pipefail
           test -s app/src/main/jniLibs/arm64-v8a/libproot.so
           test -s app/src/main/jniLibs/arm64-v8a/libproot-loader.so
-          sha256sum --check dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          sha256sum --check dist/runtime-arm64-v0.0.4.tar.xz.sha256
           gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
           mkdir -p dist/apk
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/apk/circle-0.0.3-unsigned.apk
-          sha256sum dist/apk/circle-0.0.3-unsigned.apk > dist/apk/circle-0.0.3-unsigned.apk.sha256
-          test -s dist/apk/circle-0.0.3-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/apk/circle-0.0.4-unsigned.apk
+          sha256sum dist/apk/circle-0.0.4-unsigned.apk > dist/apk/circle-0.0.4-unsigned.apk.sha256
+          test -s dist/apk/circle-0.0.4-unsigned.apk
       - name: Save diagnostic APK
         uses: actions/upload-artifact@v4
         with:
@@ -376,12 +375,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK=dist/apk/circle-0.0.3-unsigned.apk
+          APK=dist/apk/circle-0.0.4-unsigned.apk
           test -s "$APK"
-          sha256sum --check dist/apk/circle-0.0.3-unsigned.apk.sha256
+          sha256sum --check dist/apk/circle-0.0.4-unsigned.apk.sha256
           unzip -tq "$APK"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | tee "$RUNNER_TEMP/apk-badging.txt"
-          grep -F "package: name='dev.servers.app' versionCode='2' versionName='0.0.3'" "$RUNNER_TEMP/apk-badging.txt"
+          grep -F "package: name='dev.servers.app' versionCode='3' versionName='0.0.4'" "$RUNNER_TEMP/apk-badging.txt"
           unzip -l "$APK" | grep -F 'lib/arm64-v8a/libproot.so'
           unzip -l "$APK" | grep -F 'lib/arm64-v8a/libproot-loader.so'
           echo "PASS: unsigned APK is a valid ZIP, has the expected package/version, and includes ARM64 PRoot libraries"

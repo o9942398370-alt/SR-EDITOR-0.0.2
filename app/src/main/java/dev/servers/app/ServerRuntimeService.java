@@ -15,7 +15,6 @@ import android.net.LinkProperties;
 import android.net.Network;
 import java.net.InetAddress;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -23,7 +22,6 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -260,14 +258,7 @@ public final class ServerRuntimeService extends Service {
             if (machine == 183) return "exec ./bedrock_server";
             throw new java.io.IOException("bedrock_server is not an x86_64 or ARM64 Linux ELF binary (ELF machine " + machine + ")");
         }
-        File[] jars = serverRoot.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".jar"));
-        if (jars != null && jars.length > 0) {
-            Arrays.sort(jars, Comparator.comparingInt((File f) -> jarPreference(f.getName())).thenComparing(File::getName));
-            String jar = shellQuote(jars[0].getName());
-            return "exec /usr/bin/java -Xms256M -Xmx1536M -jar " + jar + " nogui";
-        }
-        throw new java.io.IOException("No start.sh, bedrock_server or .jar was found.");
-    }
+        throw new java.io.IOException("No Bedrock executable or start.sh was found in this server folder.");    }
 
     private static void prepareBedrockExecutable(File serverRoot, File bedrock) throws java.io.IOException {
         String firstLine = readPrefix(bedrock);
@@ -319,13 +310,6 @@ public final class ServerRuntimeService extends Service {
         } catch (Exception ignored) { return ""; }
     }
 
-    private static int jarPreference(String name) {
-        String n = name.toLowerCase(Locale.ROOT);
-        if (n.equals("server.jar")) return 0;
-        if (n.startsWith("paper") || n.startsWith("purpur") || n.startsWith("fabric-server")) return 1;
-        return 2;
-    }
-
     private static int readElfMachine(File file) throws java.io.IOException {
         try (FileInputStream in = new FileInputStream(file)) {
             byte[] h = new byte[20];
@@ -344,9 +328,28 @@ public final class ServerRuntimeService extends Service {
     private static String shellQuote(String value) { return "'" + value.replace("'", "'\\''") + "'"; }
 
     private void readOutput(Running server) {
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(server.process.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) appendLog(server.serverFolder, line);
+        try (InputStreamReader reader = new InputStreamReader(server.process.getInputStream(), StandardCharsets.UTF_8)) {
+            char[] buffer = new char[4096];
+            StringBuilder line = new StringBuilder();
+            int count;
+            while ((count = reader.read(buffer)) != -1) {
+                for (int i = 0; i < count; i++) {
+                    char ch = buffer[i];
+                    if (ch == '\n' || ch == '\r') {
+                        if (line.length() > 0) {
+                            appendLog(server.serverFolder, line.toString());
+                            line.setLength(0);
+                        }
+                    } else if (ch == '\t' || ch >= 0x20) {
+                        line.append(ch);
+                        if (line.length() > 16384) {
+                            appendLog(server.serverFolder, line.toString());
+                            line.setLength(0);
+                        }
+                    }
+                }
+            }
+            if (line.length() > 0) appendLog(server.serverFolder, line.toString());
         } catch (Exception error) {
             appendLog(server.serverFolder, "[Console reader] " + safeMessage(error));
         } finally {
@@ -428,29 +431,37 @@ public final class ServerRuntimeService extends Service {
     }
 
     private boolean shouldAutoRestart(Running server) {
-        return getSharedPreferences("sr_editor", MODE_PRIVATE).getBoolean("auto_restart", false);
+        return getSharedPreferences("sr_editor", MODE_PRIVATE)
+                .getBoolean(ServerRepository.autoRestartPreferenceKey(server.serverFolder), false);
     }
 
     private void scheduleRestart(Running server, int exitCode) {
         String key = server.serverFolder.getAbsolutePath();
+        if (!shouldAutoRestart(server)) {
+            persistServer(key, false);
+            restartAttempts.remove(key);
+            return;
+        }
         if (System.currentTimeMillis() - server.startedAtMs > 10L * 60L * 1000L) {
             restartAttempts.remove(key);
         }
-        int attempts = restartAttempts.merge(key, 1, Integer::sum);
-        if (attempts > 5) {
-            restartAttempts.remove(key);
-            persistServer(key, false);
-            appendLog(server.serverFolder, "[◯] Auto-restart stopped after five consecutive failures.");
-            return;
-        }
-        appendLog(server.serverFolder, "[◯] Unexpected exit (" + exitCode + "). Restart " + attempts + "/5 in 4 seconds…");
+        int attempt = restartAttempts.merge(key, 1, Integer::sum);
+        appendLog(server.serverFolder, "[◯] Unexpected exit (" + exitCode + "). Auto-restart attempt " + attempt + " in 4 seconds…");
         submitWork(() -> {
             try { Thread.sleep(4000); }
             catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
             if (intentionalStops.contains(key) || running.containsKey(key)) return;
-            if (!getPersistedServers().contains(key)) return; // user may have pressed Stop during the delay
-            if (!getSharedPreferences("sr_editor", MODE_PRIVATE).getBoolean("auto_restart", false)) {
+            if (!getPersistedServers().contains(key)) return;
+            if (!shouldAutoRestart(server)) {
                 persistServer(key, false);
+                restartAttempts.remove(key);
+                updateNotification();
+                return;
+            }
+            if (!server.serverFolder.isDirectory()) {
+                persistServer(key, false);
+                restartAttempts.remove(key);
+                appendLog(server.serverFolder, "[◯] Auto-restart stopped because the server folder no longer exists.");
                 updateNotification();
                 return;
             }

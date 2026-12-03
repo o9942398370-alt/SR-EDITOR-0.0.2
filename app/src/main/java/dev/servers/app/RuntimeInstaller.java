@@ -31,8 +31,8 @@ public final class RuntimeInstaller {
     public static synchronized File ensureInstalled(android.content.Context context, Progress progress) throws IOException {
         File home = new File(context.getDataDir(), "home");
         File rootfs = new File(home, "rootfs");
-        File marker = new File(home, "runtime-v0.0.2.ready");
-        if (marker.isFile() && isRegularFileInRootfs(rootfs, "/usr/bin/java") && isRegularFileInRootfs(rootfs, "/usr/local/bin/box64")) {
+        File marker = new File(home, "runtime-v0.0.4.ready");
+        if (marker.isFile() && isRegularFileInRootfs(rootfs, "/usr/local/bin/box64")) {
             return rootfs;
         }
         ensureDirectory(home);
@@ -66,15 +66,14 @@ public final class RuntimeInstaller {
             if (error instanceof IOException) throw (IOException) error;
             throw new IOException("Could not extract the Linux runtime", error);
         }
-        if (!isRegularFileInRootfs(staging, "/usr/bin/java")
-                || !isRegularFileInRootfs(staging, "/usr/local/bin/box64")) {
+        if (!isRegularFileInRootfs(staging, "/usr/local/bin/box64")) {
             deleteTree(staging);
-            throw new IOException("The runtime archive is incomplete (Java or Box64 is missing)");
+            throw new IOException("The Bedrock runtime archive is incomplete (Box64 is missing)");
         }
         deleteTree(rootfs);
         if (!staging.renameTo(rootfs)) throw new IOException("Could not move the runtime into app storage");
         try (FileOutputStream out = new FileOutputStream(marker)) {
-            out.write(("runtime-v0.0.2\nsha256=" + actual + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.write(("runtime-v0.0.4\nsha256=" + actual + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
             out.getFD().sync();
         }
         //noinspection ResultOfMethodCallIgnored

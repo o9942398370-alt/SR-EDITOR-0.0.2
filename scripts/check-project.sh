@@ -38,9 +38,9 @@ diagnostics_workflow = (root / '.github/workflows/diagnostics.yml').read_text()
 main_activity = (root / 'app/src/main/java/dev/servers/app/MainActivity.java').read_text()
 strings = (root / 'app/src/main/res/values/strings.xml').read_text()
 
-assert re.search(r"versionName\s+'0\.0\.3'", app), 'Gradle versionName must be 0.0.3'
-assert re.search(r'versionCode\s+2\b', app), 'Gradle versionCode must be 2'
-assert 'runtime-arm64-v0.0.2.tar.xz' not in app
+assert re.search(r"versionName\s+'0\.0\.4'", app), 'Gradle versionName must be 0.0.4'
+assert re.search(r'versionCode\s+3\b', app), 'Gradle versionCode must be 3'
+assert 'runtime-arm64-v0.0.4.tar.xz' not in app
 assert 'runtime-arm64.tar.xz' in runtime_java
 assert 'copyAsset(context, ARCHIVE_ASSET' in runtime_java
 assert 'RUNTIME_ASSET_URL' not in runtime_java and 'HttpURLConnection' not in runtime_java
@@ -50,13 +50,23 @@ assert 'public static String getLaunchIssue(File serverRoot)' in repository_java
 assert 'world/packs overlay, not a complete Bedrock server' in repository_java, 'Overlay ZIPs must be rejected with a clear explanation'
 assert 'ServerRepository.getLaunchIssue(serverRoot)' in runtime_service, 'Server start must re-check required launch files'
 assert 'appendLog(folder, \"> \" + submitted)' in runtime_service, 'Submitted console commands must be echoed even if the server is stopped'
-assert 'runtime-arm64-v0.0.2.tar.xz' in runtime_sh
-assert 'runtime-arm64-v0.0.2.tar.xz' in workflow
-assert 'circle-0.0.3-unsigned.apk' in workflow
-assert 'versionCode 2' in readme
+assert 'runtime-arm64-v0.0.4.tar.xz' in runtime_sh
+assert 'runtime-arm64-v0.0.4.tar.xz' in workflow
+assert 'circle-0.0.4-unsigned.apk' in workflow
+assert 'versionCode 3' in readme
 assert 'DROIDNATIVE_COMMIT:' in workflow
 assert re.search(r'DROIDNATIVE_COMMIT:\s*([0-9a-f]+)', workflow).group(1) == re.search(r'DROIDNATIVE_COMMIT:\s*([0-9a-f]+)', diagnostics_workflow).group(1)
-assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtime_java, 'Runtime Java symlink checks must resolve guest paths inside rootfs'
+assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtime_java, 'Runtime path checks must resolve guest paths inside rootfs'
+repository_java = (root / 'app/src/main/java/dev/servers/app/ServerRepository.java').read_text()
+runtime_service = (root / 'app/src/main/java/dev/servers/app/ServerRuntimeService.java').read_text()
+assert 'createServer(String displayName' in repository_java, 'Create-server config writer must exist'
+assert 'nextAvailablePortPair()' in repository_java, 'Automatic port selection must exist'
+assert 'autoRestartPreferenceKey' in repository_java and 'autoRestartPreferenceKey' in runtime_service, 'Auto-restart must be per-server'
+assert 'Auto-restart attempt ' in runtime_service and 'five consecutive' not in runtime_service, 'Auto-restart must not stop after five attempts'
+assert '.jar' not in repository_java and '.jar' not in runtime_service, 'Java server support must be removed'
+assert 'renderFiles()' in main_activity and 'PICK_PHONE_STORAGE' in main_activity, 'Phone/private file manager must exist'
+assert 'showProfessionalServerDialog()' in main_activity and 'showAutomaticServerDialog()' in main_activity, 'Two create-server modes must exist'
+assert 'OpenJDK 21' not in runtime_sh and '/usr/bin/java' not in runtime_sh, 'Linux runtime must not bundle Java'
 assert 'cleanup_proc_mount' in runtime_sh and 'util-linux' in runtime_sh, 'Runtime build must reliably unmount proc'
 assert 'refusing to archive' in runtime_sh, 'Runtime archive must reject an active proc mount'
 assert 'BOX64_BUNDLE_DIR' in runtime_sh and 'sha256sum --check' in runtime_sh, 'Runtime must install and verify the host-downloaded Box64 bundle'
@@ -105,4 +115,4 @@ unzip -q vendor/box64-main.zip -d "$TMP"
 BOX_VERSION="$(awk '/BOX64_MAJOR/{major=$3} /BOX64_MINOR/{minor=$3} /BOX64_REVISION/{patch=$3} END{gsub(/[^0-9]/,"",major);gsub(/[^0-9]/,"",minor);gsub(/[^0-9]/,"",patch);print major "." minor "." patch}' "$TMP/box64-main/src/box64version.h")"
 [[ "$BOX_VERSION" == "0.4.5" ]] || { echo "Unexpected bundled Box64 version: $BOX_VERSION" >&2; exit 1; }
 
-echo "◯ 0.0.3 preflight: PASS (version, manifest, bundled runtime, scripts, and no private signing files)."
+echo "◯ 0.0.4 preflight: PASS (version, manifest, bundled runtime, scripts, and no private signing files)."
