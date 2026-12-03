@@ -38,8 +38,8 @@ diagnostics_workflow = (root / '.github/workflows/diagnostics.yml').read_text()
 main_activity = (root / 'app/src/main/java/dev/servers/app/MainActivity.java').read_text()
 strings = (root / 'app/src/main/res/values/strings.xml').read_text()
 
-assert re.search(r"versionName\s+'0\.0\.4'", app), 'Gradle versionName must be 0.0.4'
-assert re.search(r'versionCode\s+3\b', app), 'Gradle versionCode must be 3'
+assert re.search(r"versionName\s+'0\.0\.5'", app), 'Gradle versionName must be 0.0.5'
+assert re.search(r'versionCode\s+3\b', app), 'Gradle versionCode must be 4'
 assert 'runtime-arm64-v0.0.4.tar.xz' not in app
 assert 'runtime-arm64.tar.xz' in runtime_java
 assert 'copyAsset(context, ARCHIVE_ASSET' in runtime_java
@@ -52,8 +52,8 @@ assert 'ServerRepository.getLaunchIssue(serverRoot)' in runtime_service, 'Server
 assert 'appendLog(folder, \"> \" + submitted)' in runtime_service, 'Submitted console commands must be echoed even if the server is stopped'
 assert 'runtime-arm64-v0.0.4.tar.xz' in runtime_sh
 assert 'runtime-arm64-v0.0.4.tar.xz' in workflow
-assert 'circle-0.0.4-unsigned.apk' in workflow
-assert 'versionCode 3' in readme
+assert 'circle-0.0.5-unsigned.apk' in workflow
+assert 'versionCode 4' in readme
 assert 'DROIDNATIVE_COMMIT:' in workflow
 assert re.search(r'DROIDNATIVE_COMMIT:\s*([0-9a-f]+)', workflow).group(1) == re.search(r'DROIDNATIVE_COMMIT:\s*([0-9a-f]+)', diagnostics_workflow).group(1)
 assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtime_java, 'Runtime path checks must resolve guest paths inside rootfs'
