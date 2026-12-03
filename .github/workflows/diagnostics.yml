@@ -103,6 +103,20 @@ jobs:
           command -v pkg-config
           git clone https://github.com/DroidNative/DroidNativeApp.git "$RUNNER_TEMP/droidnative"
           git -C "$RUNNER_TEMP/droidnative" checkout "$DROIDNATIVE_COMMIT"
+          # The pinned upstream script downloads several source tarballs without retries.
+          # Transient HTTP 503 responses otherwise abort the entire ARM64 PRoot build.
+          python3 - "$RUNNER_TEMP/droidnative/native-host/build.sh" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text()
+          old = "curl -sSfL -o"
+          new = "curl -4 -sSfL --retry 8 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 900 -o"
+          count = source.count(old)
+          if count != 2:
+              raise SystemExit(f"Expected 2 upstream source-download commands to patch, found {count}")
+          path.write_text(source.replace(old, new))
+          print("Enabled IPv4 and transient-network retries for both pinned upstream source downloads.")
+          PY
           ANDROID_NDK="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION" \
             bash "$RUNNER_TEMP/droidnative/native-host/build.sh" arm64-v8a
           mkdir -p dist/proot
