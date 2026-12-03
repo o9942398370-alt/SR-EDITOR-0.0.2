@@ -68,7 +68,7 @@ chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -euc '
 # Downloading these on the native GitHub runner avoids unreliable TLS transfers
 # from inside the ARM64/QEMU container.
 if [[ -n "${BOX64_BUNDLE_DIR:-}" ]]; then
-  BUNDLE_ARCHIVE="$(find "$BOX64_BUNDLE_DIR" -maxdepth 1 -type f -name 'box64-bundle-x86-libs-ubuntu-*.tar.gz' -print -quit)"
+  BUNDLE_ARCHIVE="$(find "$BOX64_BUNDLE_DIR" -maxdepth 1 -type f -name 'box64-bundle-x86-libs-*.tar.gz' -print -quit)"
   [[ -n "$BUNDLE_ARCHIVE" && -s "$BUNDLE_ARCHIVE" ]] || {
     echo "Pre-downloaded Box64 Ubuntu library archive is missing" >&2
     exit 1
@@ -78,11 +78,12 @@ if [[ -n "${BOX64_BUNDLE_DIR:-}" ]]; then
     echo "Pre-downloaded Box64 Ubuntu library checksums are missing" >&2
     exit 1
   }
-  tar -xzf "$BUNDLE_ARCHIVE" -C "$ROOTFS"
+  # Verify the downloaded archive in the mounted bundle directory before extraction.
   (
-    cd "$ROOTFS"
-    sha256sum --check "$BUNDLE_CHECKSUMS"
+    cd "$BOX64_BUNDLE_DIR"
+    sha256sum --check "$(basename "$BUNDLE_CHECKSUMS")"
   )
+  tar -xzf "$BUNDLE_ARCHIVE" -C "$ROOTFS"
 else
   # Fallback for manual builds outside GitHub Actions.
   sed -i 's/bundle_name="box64-bundle-x86-libs${variant:+-${variant}}"/bundle_name="box64-bundle-x86-libs"/' "$BOX_SRC/bundle/box64-bundle-x86-libs.sh"
