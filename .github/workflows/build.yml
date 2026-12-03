@@ -139,6 +139,10 @@ jobs:
             -v "$GITHUB_WORKSPACE:/work" -w /work \
             ubuntu:24.04 bash /work/scripts/build-runtime-arm64.sh
 
+      - name: Make runtime workspace readable for Gradle cache scan
+        run: |
+          sudo chmod -R a+rX .runtime-build dist
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
