@@ -857,7 +857,7 @@ public final class MainActivity extends Activity {
             if ("Open".equals(action)) { privateFileDirectory = item; render(); }
             else if ("Rename".equals(action)) renamePrivateFile(item);
             else if ("Delete".equals(action)) new AlertDialog.Builder(this).setTitle(tr("Delete item?"))
-                    .setMessage("This permanently deletes " + item.getName() + " from the app-private folder.")
+                    .setMessage(tr("This permanently deletes " + item.getName() + " from the app-private folder."))
                     .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Delete"), (x, y) -> {
                         ServerRepository.deleteRecursively(item); render();
                     }).show();
@@ -879,7 +879,7 @@ public final class MainActivity extends Activity {
         String[] actions = item.isDirectory()
                 ? new String[]{"Open", "Rename", "Delete"}
                 : new String[]{"Copy into private storage", "Rename", "Delete"};
-        new AlertDialog.Builder(this).setTitle(item.getName()).setItems(actions, (d, which) -> {
+        new AlertDialog.Builder(this).setTitle(item.getName()).setItems(localizedArray(actions), (d, which) -> {
             String action = actions[which];
             if ("Open".equals(action)) { phoneStorageDirectory = item; render(); }
             else if ("Copy into private storage".equals(action)) copyExternalFileToPrivate(item);
@@ -892,7 +892,7 @@ public final class MainActivity extends Activity {
                             render();
                         }).show();
             } else new AlertDialog.Builder(this).setTitle(tr("Delete phone item?"))
-                    .setMessage("Delete " + item.getName() + "? Android may restrict deletion for some folders.")
+                    .setMessage(tr("Delete " + item.getName() + "? Android may restrict deletion for some folders."))
                     .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Delete"), (x, y) -> {
                         if (!item.delete()) toast("The storage provider refused the delete.");
                         render();
@@ -1029,7 +1029,7 @@ public final class MainActivity extends Activity {
             return;
         }
         new AlertDialog.Builder(this).setTitle(tr("Remove server?"))
-                .setMessage("This deletes the app's imported copy of " + server.getName() + ". It does not delete any original folder you imported from.")
+                .setMessage(tr("This deletes the app's imported copy of " + server.getName() + ". It does not delete any original folder you imported from."))
                 .setNegativeButton(tr("Cancel"), null)
                 .setPositiveButton(tr("Remove"), (dialog, which) -> {
                     if (isMarkedRunning(server)) {
