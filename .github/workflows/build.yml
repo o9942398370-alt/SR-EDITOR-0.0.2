@@ -111,13 +111,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install native build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential git curl patch python3 \
-            libexpat1-dev xz-utils meson ninja-build rsync pkg-config \
-            unzip zip debootstrap qemu-user-static binfmt-support
-
       - name: Set up Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
@@ -128,171 +121,198 @@ jobs:
           yes | sdkmanager --licenses >/dev/null
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
 
-      - name: Build Android ARM64 PRoot and loader
-        shell: bash
-        run: |
-          set -euo pipefail
-          git clone https://github.com/DroidNative/DroidNativeApp.git "$RUNNER_TEMP/droidnative"
-          git -C "$RUNNER_TEMP/droidnative" checkout "$DROIDNATIVE_COMMIT"
-          # The pinned upstream script downloads several source tarballs without retries.
-          # Transient HTTP 503 responses otherwise abort the entire ARM64 PRoot build.
-          python3 - "$RUNNER_TEMP/droidnative/native-host/build.sh" <<'PY'
-          import pathlib, sys
-          path = pathlib.Path(sys.argv[1])
-          source = path.read_text()
-          old = "curl -sSfL -o"
-          new = "curl -4 -sSfL --retry 8 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 900 -o"
-          count = source.count(old)
-          if count != 2:
-              raise SystemExit(f"Expected 2 upstream source-download commands to patch, found {count}")
-          path.write_text(source.replace(old, new))
-          print("Enabled IPv4 and transient-network retries for both pinned upstream source downloads.")
-          PY
-          ANDROID_NDK="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION" \
-            bash "$RUNNER_TEMP/droidnative/native-host/build.sh" arm64-v8a
-          mkdir -p app/src/main/jniLibs/arm64-v8a
-          cp "$RUNNER_TEMP/droidnative/app/src/main/jniLibs/arm64-v8a/libproot.so" app/src/main/jniLibs/arm64-v8a/
-          cp "$RUNNER_TEMP/droidnative/app/src/main/jniLibs/arm64-v8a/libproot-loader.so" app/src/main/jniLibs/arm64-v8a/
-          chmod 755 app/src/main/jniLibs/arm64-v8a/*.so
-          test -s app/src/main/jniLibs/arm64-v8a/libproot.so
-          test -s app/src/main/jniLibs/arm64-v8a/libproot-loader.so
-
-      - name: Enable ARM64 Docker builds
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
-      - name: Locate verified Box64 artifact from this commit's diagnostics
-        id: box64_diagnostics
+      - name: Locate successful diagnostics artifacts for this or previous commit
+        id: diagnostics
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIAGNOSTICS_BASE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
           API="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          mkdir -p "$RUNNER_TEMP/box64-bundle"
           found_run=""
-          for attempt in $(seq 1 36); do
-            if curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
+          for sha in "$GITHUB_SHA" "$DIAGNOSTICS_BASE_SHA"; do
+            [[ -n "$sha" && "$sha" != "0000000000000000000000000000000000000000" ]] || continue
+            echo "Looking for successful diagnostics artifacts from $sha"
+            if ! curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
               -H "Accept: application/vnd.github+json" \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "X-GitHub-Api-Version: 2022-11-28" \
               -H "User-Agent: SR-EDITOR-CI" \
-              "$API/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
-              -o "$RUNNER_TEMP/workflow-runs.json"; then
-              python3 - "$RUNNER_TEMP/workflow-runs.json" "$RUNNER_TEMP/diagnostics-run-id" <<'PY'
-          import json, pathlib, sys
-          data = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          candidates = [
-              run for run in data.get("workflow_runs", [])
-              if run.get("head_sha") == __import__("os").environ.get("GITHUB_SHA")
-              and run.get("path") == ".github/workflows/diagnostics.yml"
-          ]
-          candidates.sort(key=lambda run: run.get("created_at", ""), reverse=True)
-          if candidates:
-              pathlib.Path(sys.argv[2]).write_text(str(candidates[0]["id"]))
-          PY
-              if [[ -s "$RUNNER_TEMP/diagnostics-run-id" ]]; then
-                candidate="$(cat "$RUNNER_TEMP/diagnostics-run-id")"
-                if curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
-                  -H "Accept: application/vnd.github+json" \
-                  -H "Authorization: Bearer $GH_TOKEN" \
-                  -H "X-GitHub-Api-Version: 2022-11-28" \
-                  -H "User-Agent: SR-EDITOR-CI" \
-                  "$API/actions/runs/$candidate" \
-                  -o "$RUNNER_TEMP/diagnostics-run.json"; then
-                  if python3 - "$RUNNER_TEMP/diagnostics-run.json" <<'PY'
-          import json, sys
-          run = json.load(open(sys.argv[1]))
-          if run.get("status") == "completed" and run.get("conclusion") != "success":
-              print("Diagnostics run failed before publishing the Box64 artifact: " + str(run.get("html_url")), file=sys.stderr)
-              raise SystemExit(2)
-          PY
-                  then
-                    if curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
-                      -H "Accept: application/vnd.github+json" \
-                      -H "Authorization: Bearer $GH_TOKEN" \
-                      -H "X-GitHub-Api-Version: 2022-11-28" \
-                      -H "User-Agent: SR-EDITOR-CI" \
-                      "$API/actions/runs/$candidate/artifacts?per_page=100" \
-                      -o "$RUNNER_TEMP/diagnostics-artifacts.json"; then
-                      if python3 - "$RUNNER_TEMP/diagnostics-artifacts.json" <<'PY'
-          import json, pathlib, sys
-          data = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          raise SystemExit(0 if any(
-              a.get("name") == "diagnostics-box64-bundle" and not a.get("expired", False)
-              for a in data.get("artifacts", [])
-          ) else 1)
-          PY
-                      then
-                        found_run="$candidate"
-                        break
-                      fi
-                    fi
-                  else
-                    status=$?
-                    if [[ "$status" -eq 2 ]]; then exit 1; fi
-                  fi
-                fi
-              fi
+              "$API/actions/runs?head_sha=$sha&per_page=100" \
+              -o "$RUNNER_TEMP/diagnostics-runs.json"; then
+              continue
             fi
-            echo "Waiting for this commit's diagnostic Box64 artifact (attempt $attempt/36)..."
-            sleep 10
+            candidate="$(python3 - "$RUNNER_TEMP/diagnostics-runs.json" <<'PY'
+          import json, sys
+          data = json.loads(open(sys.argv[1]).read())
+          rows = [
+              run for run in data.get("workflow_runs", [])
+              if run.get("path") == ".github/workflows/diagnostics.yml"
+              and run.get("status") == "completed"
+              and run.get("conclusion") == "success"
+          ]
+          rows.sort(key=lambda run: run.get("created_at", ""), reverse=True)
+          print(rows[0]["id"] if rows else "")
+          PY
+          )"
+            [[ -n "$candidate" ]] || continue
+            if ! curl -fsSL --retry 2 --retry-all-errors --retry-delay 2 \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "User-Agent: SR-EDITOR-CI" \
+              "$API/actions/runs/$candidate/artifacts?per_page=100" \
+              -o "$RUNNER_TEMP/diagnostics-artifacts.json"; then
+              continue
+            fi
+            if python3 - "$RUNNER_TEMP/diagnostics-artifacts.json" <<'PY'
+          import json, sys
+          data = json.loads(open(sys.argv[1]).read())
+          available = {
+              artifact.get("name")
+              for artifact in data.get("artifacts", [])
+              if not artifact.get("expired", False)
+          }
+          required = {"diagnostics-proot-arm64", "diagnostics-runtime-arm64"}
+          missing = required - available
+          if missing:
+              print("Missing diagnostics artifacts: " + ", ".join(sorted(missing)))
+              raise SystemExit(1)
+          PY
+            then
+              found_run="$candidate"
+              echo "Using verified diagnostics run $found_run from commit $sha"
+              break
+            fi
           done
           if [[ -z "$found_run" ]]; then
-            echo "No diagnostics-box64-bundle artifact was published for commit $GITHUB_SHA." >&2
+            echo "No successful diagnostics run with unexpired PRoot and runtime artifacts was found for this commit or its previous commit." >&2
             exit 1
           fi
           echo "run_id=$found_run" >> "$GITHUB_OUTPUT"
-          echo "Using diagnostics artifact from workflow run $found_run."
 
-      - name: Download Box64 x86 library bundle
+      - name: Restore Android ARM64 PRoot libraries
         uses: actions/download-artifact@v4
         with:
-          name: diagnostics-box64-bundle
+          name: diagnostics-proot-arm64
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ steps.box64_diagnostics.outputs.run_id }}
-          path: ${{ runner.temp }}/box64-bundle
+          run-id: ${{ steps.diagnostics.outputs.run_id }}
+          path: app/src/main/jniLibs/arm64-v8a
 
-      - name: Verify downloaded Box64 bundle
+      - name: Verify restored PRoot libraries
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t archives < <(find "$RUNNER_TEMP/box64-bundle" -maxdepth 1 -type f -name 'box64-bundle-x86-libs-*.tar.gz')
-          [[ "${#archives[@]}" -eq 1 ]] || { echo "Expected exactly one Box64 library archive." >&2; exit 1; }
-          archive="${archives[0]}"
-          manifest="${archive%.tar.gz}.sha256"
-          test -s "$archive"
-          test -s "$manifest"
-          gzip -t "$archive"
-          python3 - "$manifest" <<'PY'
-          import pathlib, sys
-          rows = pathlib.Path(sys.argv[1]).read_text().splitlines()
-          if not rows:
-              raise SystemExit("Box64 checksum manifest is empty")
-          for row in rows:
-              parts = row.strip().split(maxsplit=1)
-              if len(parts) != 2 or len(parts[0]) != 64:
-                  raise SystemExit(f"Malformed Box64 checksum entry: {row!r}")
-              name = parts[1].lstrip("*").strip()
-              path = pathlib.PurePosixPath(name)
-              if path.is_absolute() or ".." in path.parts:
-                  raise SystemExit(f"Unsafe path in Box64 checksum manifest: {name}")
-          print(f"Verified Box64 archive checksum manifest syntax: {pathlib.Path(sys.argv[1]).name}")
-          PY
+          test -s app/src/main/jniLibs/arm64-v8a/libproot.so
+          test -s app/src/main/jniLibs/arm64-v8a/libproot-loader.so
+          chmod 755 app/src/main/jniLibs/arm64-v8a/*.so
+          readelf -h app/src/main/jniLibs/arm64-v8a/libproot.so | grep -q AArch64
+          readelf -h app/src/main/jniLibs/arm64-v8a/libproot-loader.so | grep -q AArch64
 
-      - name: Build Box64 and Ubuntu ARM64 runtime
+      - name: Restore verified Ubuntu ARM64 runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: diagnostics-runtime-arm64
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.diagnostics.outputs.run_id }}
+          path: dist
+
+      - name: Verify restored runtime archive
+        shell: bash
         run: |
-          docker run --rm --privileged --platform linux/arm64 \
-            -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/box64-bundle:/bundle:ro" \
-            -e BOX64_BUNDLE_DIR=/bundle -w /work \
-            ubuntu:24.04 bash /work/scripts/build-runtime-arm64.sh
+          set -euo pipefail
+          test -s dist/runtime-arm64-v0.0.2.tar.xz
+          test -s dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          sha256sum --check dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          tar -tJf dist/runtime-arm64-v0.0.2.tar.xz > "$RUNNER_TEMP/runtime-files.txt"
+          grep -Eq '^\./usr/bin/java$|^usr/bin/java      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
 
-      - name: Make runtime workspace readable for Gradle cache scan
+      - name: Build unsigned APK
         run: |
-          sudo chmod -R a+rX .runtime-build dist
+          set -euo pipefail
+          gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
+          mkdir -p dist
+          install -m 0644 app/build/outputs/apk/release/app-release-unsigned.apk dist/SR-EDITOR-0.0.2-unsigned.apk
+          sha256sum dist/SR-EDITOR-0.0.2-unsigned.apk > dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
+          test -s dist/SR-EDITOR-0.0.2-unsigned.apk
 
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SR-EDITOR-APK
+          path: |
+            dist/SR-EDITOR-0.0.2-unsigned.apk
+            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APK and runtime release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: sr-editor-0.0.2-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: SR-EDITOR 0.0.2 build ${{ github.run_number }}.${{ github.run_attempt }}
+          overwrite_files: true
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          draft: false
+          prerelease: false
+          files: |
+            dist/SR-EDITOR-0.0.2-unsigned.apk
+            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
+            dist/runtime-arm64-v0.0.2.tar.xz
+            dist/runtime-arm64-v0.0.2.tar.xz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+ "$RUNNER_TEMP/runtime-files.txt"
+          grep -Eq '^\./usr/local/bin/box64$|^usr/local/bin/box64      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build unsigned APK
+        run: |
+          gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/SR-EDITOR-0.0.2-unsigned.apk
+          sha256sum dist/SR-EDITOR-0.0.2-unsigned.apk > dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SR-EDITOR-APK
+          path: |
+            dist/SR-EDITOR-0.0.2-unsigned.apk
+            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish APK and runtime release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: sr-editor-0.0.2-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: SR-EDITOR 0.0.2 build ${{ github.run_number }}.${{ github.run_attempt }}
+          overwrite_files: true
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          draft: false
+          prerelease: false
+          files: |
+            dist/SR-EDITOR-0.0.2-unsigned.apk
+            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
+            dist/runtime-arm64-v0.0.2.tar.xz
+            dist/runtime-arm64-v0.0.2.tar.xz.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+ "$RUNNER_TEMP/runtime-files.txt"
+          echo "Restored runtime contains ARM64 Java and Box64."
+
+      - name: Set up Gradle
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
