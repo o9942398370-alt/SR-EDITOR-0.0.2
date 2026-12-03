@@ -18,7 +18,7 @@ permissions:
 
 # Keep these diagnostic runs independent from the production build workflow.
 concurrency:
-  group: sr-editor-diagnostics-\${{ github.ref }}
+  group: sr-editor-diagnostics-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -55,11 +55,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;\${ANDROID_NDK_VERSION}"
+          set +o pipefail
+yes | sdkmanager --licenses >/dev/null
+set -o pipefail
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
           test -d "$ANDROID_SDK_ROOT/platforms/android-35"
           test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
-          test -d "$ANDROID_SDK_ROOT/ndk/\${ANDROID_NDK_VERSION}"
+          test -d "$ANDROID_SDK_ROOT/ndk/${ANDROID_NDK_VERSION}"
           java -version
           sdkmanager --list_installed | grep -E 'platforms;android-35|build-tools;35.0.0|ndk;'
 
@@ -82,8 +84,10 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android NDK
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "ndk;\${ANDROID_NDK_VERSION}"
+          set +o pipefail
+yes | sdkmanager --licenses >/dev/null
+set -o pipefail
+          sdkmanager "ndk;${ANDROID_NDK_VERSION}"
       - name: Build DroidNative PRoot
         shell: bash
         run: |
@@ -111,7 +115,7 @@ jobs:
 
   box64-bundle:
     name: '04 · Download and inspect upstream Box64 libraries'
-    needs: preflight
+    needs: native-proot
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -232,8 +236,10 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android SDK and NDK components
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;\${ANDROID_NDK_VERSION}"
+          set +o pipefail
+yes | sdkmanager --licenses >/dev/null
+set -o pipefail
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
