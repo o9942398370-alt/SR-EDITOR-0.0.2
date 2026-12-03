@@ -140,17 +140,23 @@ jobs:
           release = json.loads(pathlib.Path(sys.argv[1]).read_text())
           out = pathlib.Path(sys.argv[2])
           prefix = f"box64-bundle-x86-libs-{release['tag_name']}"
-          assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
+          assets = {asset["name"]: asset for asset in release.get("assets", [])}
           for suffix in (".tar.gz", ".sha256"):
               name = prefix + suffix
-              url = assets.get(name)
-              if not url:
-                  raise SystemExit(f"Missing Box64 release asset: {name}")
+              asset = assets.get(name)
+              if not asset or not asset.get("url") or not asset.get("id"):
+                  raise SystemExit(f"Missing Box64 release asset metadata: {name}")
               target = out / name
+              # Use GitHub's release-asset API endpoint rather than browser_download_url.
+              # The API endpoint returns a fresh signed redirect and avoids stale/blocked
+              # browser-download URLs that intermittently return HTTP 403 in CI.
               subprocess.run([
                   "curl", "-4", "-fL", "--retry", "8", "--retry-all-errors",
                   "--retry-delay", "3", "--connect-timeout", "30", "--max-time", "900",
-                  url, "-o", str(target)
+                  "-H", "Accept: application/octet-stream",
+                  "-H", "X-GitHub-Api-Version: 2022-11-28",
+                  "-H", "User-Agent: SR-EDITOR-CI",
+                  asset["url"], "-o", str(target)
               ], check=True)
               if not target.is_file() or target.stat().st_size == 0:
                   raise SystemExit(f"Downloaded Box64 asset is empty: {name}")
