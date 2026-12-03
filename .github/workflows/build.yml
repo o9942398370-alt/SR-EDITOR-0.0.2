@@ -265,7 +265,7 @@ jobs:
               path = pathlib.PurePosixPath(name)
               if path.is_absolute() or ".." in path.parts:
                   raise SystemExit(f"Unsafe path in Box64 checksum manifest: {name}")
-          print(f"Verified Box64 archive and checksum manifest syntax: {archive.name}")
+          print(f"Verified Box64 archive checksum manifest syntax: {pathlib.Path(sys.argv[1]).name}")
           PY
 
       - name: Build Box64 and Ubuntu ARM64 runtime
