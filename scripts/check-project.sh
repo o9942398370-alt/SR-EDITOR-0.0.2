@@ -49,6 +49,8 @@ assert 'DROIDNATIVE_COMMIT:' in workflow
 assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtime_java, 'Runtime Java symlink checks must resolve guest paths inside rootfs'
 assert 'cleanup_proc_mount' in runtime_sh and 'util-linux' in runtime_sh, 'Runtime build must reliably unmount proc'
 assert 'refusing to archive' in runtime_sh, 'Runtime archive must reject an active proc mount'
+assert 'BOX64_BUNDLE_DIR' in runtime_sh and 'sha256sum --check' in runtime_sh, 'Runtime must install and verify the host-downloaded Box64 bundle'
+assert 'Download Box64 Ubuntu x86 library bundle' in workflow, 'Workflow must download the Box64 bundle outside QEMU'
 assert 'actions: write' in workflow and 'deleteWorkflowRun' in workflow, 'Workflow must clean older runs using the Actions API'
 assert 'cancel-in-progress: true' in workflow, 'A new workflow must be able to replace a stuck run'
 assert 'text(\"servers\", 22' in main_activity, 'Original screen title must remain servers'

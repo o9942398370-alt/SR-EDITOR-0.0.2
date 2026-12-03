@@ -133,10 +133,43 @@ jobs:
         with:
           platforms: arm64
 
+      - name: Download Box64 Ubuntu x86 library bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/box64-bundle"
+          curl -4 -fL --retry 8 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 900 \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/ptitSeb/box64/releases/latest \
+            -o "$RUNNER_TEMP/box64-release.json"
+          python3 - "$RUNNER_TEMP/box64-release.json" "$RUNNER_TEMP/box64-bundle" <<'PY'
+          import json, pathlib, subprocess, sys
+          release = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          out = pathlib.Path(sys.argv[2])
+          prefix = f"box64-bundle-x86-libs-ubuntu-{release['tag_name']}"
+          assets = {asset["name"]: asset["browser_download_url"] for asset in release.get("assets", [])}
+          for suffix in (".tar.gz", ".sha256"):
+              name = prefix + suffix
+              url = assets.get(name)
+              if not url:
+                  raise SystemExit(f"Missing Box64 release asset: {name}")
+              target = out / name
+              subprocess.run([
+                  "curl", "-4", "-fL", "--retry", "8", "--retry-all-errors",
+                  "--retry-delay", "3", "--connect-timeout", "30", "--max-time", "900",
+                  url, "-o", str(target)
+              ], check=True)
+              if not target.is_file() or target.stat().st_size == 0:
+                  raise SystemExit(f"Downloaded Box64 asset is empty: {name}")
+          subprocess.run(["gzip", "-t", str(out / (prefix + ".tar.gz"))], check=True)
+          print(f"Downloaded and checked Box64 Ubuntu library bundle {release['tag_name']}")
+          PY
+
       - name: Build Box64 and Ubuntu ARM64 runtime
         run: |
           docker run --rm --privileged --platform linux/arm64 \
-            -v "$GITHUB_WORKSPACE:/work" -w /work \
+            -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/box64-bundle:/bundle:ro" \
+            -e BOX64_BUNDLE_DIR=/bundle -w /work \
             ubuntu:24.04 bash /work/scripts/build-runtime-arm64.sh
 
       - name: Make runtime workspace readable for Gradle cache scan

@@ -65,8 +65,29 @@ chroot "$ROOTFS" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/bash -euc '
 '
 
 # Add x86_64 Ubuntu libraries needed by Linux programs translated by Box64.
-sed -i 's/bundle_name="box64-bundle-x86-libs${variant:+-${variant}}"/bundle_name="box64-bundle-x86-libs"/' "$BOX_SRC/bundle/box64-bundle-x86-libs.sh"
-DESTDIR="$ROOTFS" "$BOX_SRC/bundle/box64-bundle-x86-libs.sh" --install --variant ubuntu
+# Downloading these on the native GitHub runner avoids unreliable TLS transfers
+# from inside the ARM64/QEMU container.
+if [[ -n "${BOX64_BUNDLE_DIR:-}" ]]; then
+  BUNDLE_ARCHIVE="$(find "$BOX64_BUNDLE_DIR" -maxdepth 1 -type f -name 'box64-bundle-x86-libs-ubuntu-*.tar.gz' -print -quit)"
+  [[ -n "$BUNDLE_ARCHIVE" && -s "$BUNDLE_ARCHIVE" ]] || {
+    echo "Pre-downloaded Box64 Ubuntu library archive is missing" >&2
+    exit 1
+  }
+  BUNDLE_CHECKSUMS="${BUNDLE_ARCHIVE%.tar.gz}.sha256"
+  [[ -s "$BUNDLE_CHECKSUMS" ]] || {
+    echo "Pre-downloaded Box64 Ubuntu library checksums are missing" >&2
+    exit 1
+  }
+  tar -xzf "$BUNDLE_ARCHIVE" -C "$ROOTFS"
+  (
+    cd "$ROOTFS"
+    sha256sum --check "$BUNDLE_CHECKSUMS"
+  )
+else
+  # Fallback for manual builds outside GitHub Actions.
+  sed -i 's/bundle_name="box64-bundle-x86-libs${variant:+-${variant}}"/bundle_name="box64-bundle-x86-libs"/' "$BOX_SRC/bundle/box64-bundle-x86-libs.sh"
+  DESTDIR="$ROOTFS" "$BOX_SRC/bundle/box64-bundle-x86-libs.sh" --install --variant ubuntu
+fi
 
 # Fail the CI run here rather than publishing a runtime that cannot execute
 # its ARM64 Java runtime or the Box64 emulator itself.
