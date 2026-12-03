@@ -97,6 +97,7 @@ public final class MainActivity extends Activity {
             } catch (Exception ignored) { }
         }
         buildFrame();
+        applyLanguageDirection();
         render();
         requestNotificationPermissionIfNeeded();
         if (preferences.getBoolean("auto_start_all", false)) {
@@ -178,6 +179,178 @@ public final class MainActivity extends Activity {
         setContentView(root);
     }
 
+
+    private boolean isPersian() {
+        return preferences != null && "fa".equals(preferences.getString("language", "en"));
+    }
+
+    private String tr(String value) {
+        if (value == null || !isPersian()) return value;
+        if (value.startsWith("Starting ")) return "در حال شروع " + value.substring("Starting ".length());
+        if (value.startsWith("Server configuration created in private storage: ")) {
+            return "تنظیمات سرور در حافظه خصوصی ساخته شد: " + value.substring("Server configuration created in private storage: ".length());
+        }
+        if (value.startsWith("Port selection failed: ")) return "انتخاب پورت ناموفق بود: " + value.substring("Port selection failed: ".length());
+        if (value.startsWith("Could not find free ports: ")) return "پورت آزاد پیدا نشد: " + value.substring("Could not find free ports: ".length());
+        if (value.startsWith("Copied to private storage: ")) return "در حافظه خصوصی کپی شد: " + value.substring("Copied to private storage: ".length());
+        if (value.startsWith("Pack install failed: ")) return "نصب بسته ناموفق بود: " + value.substring("Pack install failed: ".length());
+        switch (value) {
+            case "Language": return "زبان";
+            case "Choose the app language. English is used by default.": return "زبان برنامه را انتخاب کنید. زبان پیش‌فرض انگلیسی است.";
+            case "Minecraft server manager": return "مدیریت سرور ماینکرفت";
+            case "Servers": return "سرورها";
+            case "Builds": return "بیلدها";
+            case "Packs": return "بسته‌ها";
+            case "Files": return "فایل‌ها";
+            case "Settings": return "تنظیمات";
+            case "Independent Bedrock server processes, live console output and a separate auto-restart switch for each server.": return "فرایندهای مستقل سرور بدراک، خروجی زنده کنسول و کلید راه‌اندازی مجدد خودکار جداگانه برای هر سرور.";
+            case "Create server": return "ایجاد سرور";
+            case "Import Bedrock server folder": return "وارد کردن پوشه سرور بدراک";
+            case "No servers imported": return "هنوز سروری وارد نشده است";
+            case "Choose a complete Bedrock Dedicated Server folder containing bedrock_server or a valid start.sh. It is copied into secure app-private storage.": return "یک پوشه کامل Bedrock Dedicated Server انتخاب کنید که فایل bedrock_server یا start.sh معتبر داشته باشد. پوشه در حافظه خصوصی و امن برنامه کپی می‌شود.";
+            case "Restart": return "راه‌اندازی مجدد";
+            case "Automatically restart this server after an unexpected shutdown": return "پس از توقف غیرمنتظره، این سرور به‌صورت خودکار دوباره اجرا شود";
+            case "Running": return "در حال اجرا";
+            case "Stopped": return "متوقف‌شده";
+            case "Configuration only · Bedrock executable not added": return "فقط فایل‌های تنظیمات · فایل اجرایی بدراک اضافه نشده است";
+            case "Start": return "شروع";
+            case "Stop": return "توقف";
+            case "Remove": return "حذف";
+            case "Server console · submitted commands appear below": return "کنسول سرور · دستورهای ارسال‌شده در پایین نمایش داده می‌شوند";
+            case "Server console": return "کنسول سرور";
+            case "Open terminal": return "باز کردن ترمینال";
+            case "Close terminal": return "بستن ترمینال";
+            case "Enter server console command…": return "دستور کنسول سرور را وارد کنید…";
+            case "Send": return "ارسال";
+            case "Create Bedrock server": return "ایجاد سرور بدراک";
+            case "Automatic · safe defaults and free ports": return "خودکار · تنظیمات امن و پورت آزاد";
+            case "Professional · custom settings": return "حرفه‌ای · تنظیمات دلخواه";
+            case "Server name": return "نام سرور";
+            case "Uses an unused IPv4/IPv6 port pair and secure private app storage.": return "از یک جفت پورت آزاد IPv4/IPv6 و حافظه خصوصی امن برنامه استفاده می‌کند.";
+            case "Automatic server setup": return "راه‌اندازی خودکار سرور";
+            case "Cancel": return "لغو";
+            case "Create": return "ایجاد";
+            case "Could not create server": return "ایجاد سرور انجام نشد";
+            case "OK": return "تأیید";
+            case "IPv4 UDP port": return "پورت UDP نسخه IPv4";
+            case "IPv6 UDP port": return "پورت UDP نسخه IPv6";
+            case "Max players": return "حداکثر بازیکنان";
+            case "World folder name": return "نام پوشه دنیا";
+            case "View distance (5–32)": return "فاصله دید (۵ تا ۳۲)";
+            case "Tick distance (4–12)": return "فاصله تیک (۴ تا ۱۲)";
+            case "IPv4 port": return "پورت IPv4";
+            case "IPv6 port": return "پورت IPv6";
+            case "World name": return "نام دنیا";
+            case "Game mode": return "حالت بازی";
+            case "Difficulty": return "سختی بازی";
+            case "Default player permission": return "دسترسی پیش‌فرض بازیکن";
+            case "View distance": return "فاصله دید";
+            case "Tick distance": return "فاصله تیک";
+            case "Allow cheats": return "اجازه تقلب";
+            case "Online authentication": return "احراز هویت آنلاین";
+            case "Require resource pack": return "الزام بسته منابع";
+            case "survival": return "بقا";
+            case "creative": return "خلاقانه";
+            case "adventure": return "ماجراجویی";
+            case "peaceful": return "صلح‌آمیز";
+            case "easy": return "آسان";
+            case "normal": return "عادی";
+            case "hard": return "سخت";
+            case "visitor": return "بازدیدکننده";
+            case "member": return "عضو";
+            case "operator": return "اپراتور";
+            case "Professional Bedrock settings": return "تنظیمات حرفه‌ای بدراک";
+            case "Invalid server settings": return "تنظیمات سرور نامعتبر است";
+            case "Import Bedrock server ZIP": return "وارد کردن فایل ZIP سرور بدراک";
+            case "Import a complete Linux Bedrock Dedicated Server ZIP. Existing worlds in other server folders are not overwritten.": return "یک فایل ZIP کامل از Linux Bedrock Dedicated Server وارد کنید. دنیاهای موجود در پوشه‌های سرور دیگر بازنویسی نمی‌شوند.";
+            case "Bedrock packs": return "بسته‌های بدراک";
+            case "Import .mcpack archives, then install them into a selected Bedrock server. Resource and behavior pack lists are updated for the world's configured level-name.": return "فایل‌های .mcpack را وارد کنید و سپس آن‌ها را در سرور بدراک انتخاب‌شده نصب کنید. فهرست بسته‌های منابع و رفتاری برای نام دنیای تنظیم‌شده به‌روزرسانی می‌شود.";
+            case "Import .mcpack": return "وارد کردن .mcpack";
+            case "No packs imported": return "هنوز بسته‌ای وارد نشده است";
+            case "Only packs containing a valid manifest.json are accepted.": return "فقط بسته‌هایی پذیرفته می‌شوند که فایل manifest.json معتبر داشته باشند.";
+            case "Install": return "نصب";
+            case "File manager": return "مدیریت فایل";
+            case "Private storage is the safe default for servers, worlds and runtime files. Phone storage is accessible only in folders you explicitly grant through Android's folder picker.": return "حافظه خصوصی، محل امن پیش‌فرض برای سرورها، دنیاها و فایل‌های اجرایی است. حافظه گوشی فقط در پوشه‌هایی در دسترس است که با انتخاب‌گر پوشه اندروید اجازه می‌دهید.";
+            case "Private app storage": return "حافظه خصوصی برنامه";
+            case "Phone storage": return "حافظه گوشی";
+            case "Choose a phone folder": return "انتخاب پوشه‌ای از گوشی";
+            case "Android controls which shared folders can be granted. Other apps' private /data/data folders are not accessible without root.": return "اندروید مشخص می‌کند کدام پوشه‌های اشتراکی قابل دسترسی باشند. پوشه خصوصی برنامه‌های دیگر در مسیر /data/data بدون دسترسی روت قابل دسترسی نیست.";
+            case "Choose another phone folder": return "انتخاب پوشه دیگری از گوشی";
+            case "Up": return "بازگشت";
+            case "Create folder here": return "ایجاد پوشه در اینجا";
+            case "This is inside the app's own data directory. New servers are created here automatically.": return "این مسیر داخل داده‌های خود برنامه است. سرورهای جدید به‌طور خودکار اینجا ساخته می‌شوند.";
+            case "This folder is empty": return "این پوشه خالی است";
+            case "This phone folder is empty or not readable": return "این پوشه گوشی خالی است یا قابل خواندن نیست";
+            case "Folder name": return "نام پوشه";
+            case "Create private folder": return "ایجاد پوشه خصوصی";
+            case "Open": return "باز کردن";
+            case "Rename": return "تغییر نام";
+            case "Delete": return "حذف";
+            case "Delete item?": return "این مورد حذف شود؟";
+            case "New name": return "نام جدید";
+            case "Save": return "ذخیره";
+            case "Could not rename this item.": return "تغییر نام این مورد انجام نشد.";
+            case "Copy into private storage": return "کپی در حافظه خصوصی";
+            case "Rename phone item": return "تغییر نام مورد در گوشی";
+            case "Delete phone item?": return "این مورد از گوشی حذف شود؟";
+            case "Linux runtime": return "محیط اجرای لینوکس";
+            case "Installed": return "نصب‌شده";
+            case "Included in APK · installs on first Start": return "داخل APK قرار دارد · هنگام اولین شروع نصب می‌شود";
+            case "The Bedrock ARM64 runtime and Box64 are bundled inside this APK. They are extracted once into private storage and checksum-verified. First launch works offline; no runtime download is used.": return "محیط اجرای Bedrock ARM64 و Box64 داخل همین APK قرار دارند. فایل‌ها یک‌بار در حافظه خصوصی استخراج و صحت آن‌ها بررسی می‌شود. اجرای اول بدون اینترنت انجام می‌شود و نیازی به دانلود محیط اجرا نیست.";
+            case "Install / repair runtime": return "نصب / تعمیر محیط اجرا";
+            case "Startup": return "راه‌اندازی";
+            case "Start all imported servers when the app opens": return "با باز شدن برنامه، همه سرورهای واردشده شروع شوند";
+            case "Use the Restart switch beside each server name to enable unlimited automatic restarts for that server. Manual Stop never triggers a restart.": return "برای فعال‌کردن راه‌اندازی مجدد خودکار هر سرور، کلید کنار نام آن را روشن کنید. توقف دستی باعث راه‌اندازی مجدد نمی‌شود.";
+            case "About": return "درباره";
+            case "Bedrock Dedicated Server · Box64 x86_64 support · Private files · Independent consoles": return "Bedrock Dedicated Server · پشتیبانی Box64 x86_64 · فایل‌های خصوصی · کنسول‌های مستقل";
+            case "Preparing bundled offline runtime…": return "در حال آماده‌سازی محیط اجرای آفلاین…";
+            case "Linux runtime is ready.": return "محیط اجرای لینوکس آماده است.";
+            case "Runtime installation failed": return "نصب محیط اجرا ناموفق بود";
+            case "Import a Bedrock server first.": return "ابتدا یک سرور بدراک وارد کنید.";
+            case "Install pack into which server?": return "بسته در کدام سرور نصب شود؟";
+            case "Stop this server before removing it.": return "پیش از حذف، این سرور را متوقف کنید.";
+            case "Remove server?": return "سرور حذف شود؟";
+            case "This permanently deletes ": return "این مورد برای همیشه حذف می‌کند: ";
+            case " from the app-private folder.": return " از حافظه خصوصی برنامه.";
+            case "Delete ": return "حذف ";
+            case "? Android may restrict deletion for some folders.": return "؟ ممکن است اندروید حذف برخی پوشه‌ها را محدود کند.";
+            case "Server removed": return "سرور حذف شد";
+            case "Could not create folder.": return "ایجاد پوشه انجام نشد.";
+            case "Folder creation was blocked by the storage provider.": return "ایجاد پوشه توسط ارائه‌دهنده حافظه مسدود شد.";
+            case "The storage provider refused the rename.": return "ارائه‌دهنده حافظه اجازه تغییر نام نداد.";
+            case "The storage provider refused the delete.": return "ارائه‌دهنده حافظه اجازه حذف نداد.";
+            case "Copy failed: ": return "کپی ناموفق بود: ";
+            case "Could not open this phone folder: ": return "باز کردن این پوشه گوشی ممکن نبود: ";
+            case "Importing files…": return "در حال وارد کردن فایل‌ها…";
+            case "Import failed": return "وارد کردن ناموفق بود";
+            case "Unknown": return "نامشخص";
+            case "Custom Linux start.sh": return "فایل start.sh سفارشی لینوکس";
+            case "Bedrock Dedicated Server · Box64 / ARM64": return "Bedrock Dedicated Server · Box64 / ARM64";
+            case "Bedrock server files missing": return "فایل‌های سرور بدراک پیدا نشد";
+            case "Waiting for server output…": return "در انتظار خروجی سرور…";
+            case "Could not read console log.": return "خواندن گزارش کنسول ممکن نیست.";
+            case "Starting ": return "در حال شروع ";
+            default: return value;
+        }
+    }
+
+    private String[] localizedArray(String[] values) {
+        String[] result = new String[values.length];
+        for (int i = 0; i < values.length; i++) result[i] = tr(values[i]);
+        return result;
+    }
+
+    private void applyLanguageDirection() {
+        int direction = isPersian() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
+        if (root != null) root.setLayoutDirection(direction);
+    }
+
+    private void setLanguage(String language) {
+        preferences.edit().putString("language", language).apply();
+        applyLanguageDirection();
+        render();
+    }
+
     private void render() {
         if (repository == null || scroll == null) return;
         content = (LinearLayout) scroll.getChildAt(0);
@@ -221,10 +394,10 @@ public final class MainActivity extends Activity {
         TextView name = text(server.getName(), 16, WHITE, true);
         heading.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Switch autoRestart = new Switch(this);
-        autoRestart.setText("Restart");
+        autoRestart.setText(tr("Restart"));
         autoRestart.setTextColor(MUTED);
         autoRestart.setTextSize(10);
-        autoRestart.setContentDescription("Automatically restart this server after an unexpected shutdown");
+        autoRestart.setContentDescription(tr("Automatically restart this server after an unexpected shutdown"));
         String restartKey = ServerRepository.autoRestartPreferenceKey(server);
         autoRestart.setChecked(preferences.getBoolean(restartKey, false));
         autoRestart.setOnCheckedChangeListener((control, checked) ->
@@ -239,14 +412,14 @@ public final class MainActivity extends Activity {
         File runnableRoot = ServerRepository.findRunnableRoot(server, 6);
         boolean runnable = runnableRoot != null;
         String launchType = runnable ? launchType(runnableRoot) : "Configuration only · Bedrock executable not added";
-        addText(launchType + " · " + (runnable ? runnableRoot.getAbsolutePath() : server.getAbsolutePath()), 11, MUTED, false);
+        addText(tr(launchType) + " · " + (runnable ? runnableRoot.getAbsolutePath() : server.getAbsolutePath()), 11, MUTED, false);
         addGap(8);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         Button start = button("Start", true, false, v -> {
             ServerRuntimeService.startServer(this, server);
-            Toast.makeText(this, "Starting " + server.getName(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, tr("Starting " + server.getName()), Toast.LENGTH_SHORT).show();
             handler.postDelayed(this::render, 500);
         });
         start.setTag("button:start:" + server.getAbsolutePath());
@@ -277,7 +450,40 @@ public final class MainActivity extends Activity {
         currentParent().addView(actions);
 
         addGap(8);
-        addText("Server console · submitted commands appear below", 12, MUTED, true);
+        final String consoleKey = "console_open:" + ServerRepository.logKey(server);
+        final boolean consoleInitiallyOpen = preferences.getBoolean(consoleKey, false);
+
+        LinearLayout consoleHeader = new LinearLayout(this);
+        consoleHeader.setOrientation(LinearLayout.HORIZONTAL);
+        consoleHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView consoleTitle = text("Server console", 12, MUTED, true);
+        consoleHeader.addView(consoleTitle, new LinearLayout.LayoutParams(0, dp(40), 1f));
+
+        LinearLayout consolePanel = new LinearLayout(this);
+        consolePanel.setOrientation(LinearLayout.VERTICAL);
+        consolePanel.setVisibility(consoleInitiallyOpen ? View.VISIBLE : View.GONE);
+
+        Button terminalToggle = button(consoleInitiallyOpen ? "Close terminal" : "Open terminal", false, false, v -> {
+            boolean expand = consolePanel.getVisibility() != View.VISIBLE;
+            if (expand) {
+                consolePanel.setVisibility(View.VISIBLE);
+                consolePanel.setAlpha(0f);
+                consolePanel.setTranslationY(-dp(12));
+                consolePanel.animate().alpha(1f).translationY(0f).setDuration(190).start();
+            } else {
+                consolePanel.animate().alpha(0f).translationY(-dp(12)).setDuration(150).withEndAction(() -> {
+                    consolePanel.setVisibility(View.GONE);
+                    consolePanel.setAlpha(1f);
+                    consolePanel.setTranslationY(0f);
+                }).start();
+            }
+            preferences.edit().putBoolean(consoleKey, expand).apply();
+            ((Button) v).setText(tr(expand ? "Close terminal" : "Open terminal"));
+        });
+        consoleHeader.addView(terminalToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
+        consoleHeader.setOnClickListener(v -> terminalToggle.performClick());
+        currentParent().addView(consoleHeader);
+
         TextView log = new TextView(this);
         log.setTag("log:" + server.getAbsolutePath());
         log.setTextColor(0xffd5d5d5);
@@ -286,9 +492,9 @@ public final class MainActivity extends Activity {
         log.setPadding(dp(10), dp(8), dp(10), dp(8));
         log.setBackground(round(0xff080808, BORDER, 10));
         log.setText(readLog(server));
-        log.setMaxLines(14);
+        log.setMaxLines(8);
         log.setVerticalScrollBarEnabled(true);
-        currentParent().addView(log, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(155)));
+        consolePanel.addView(log, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(108)));
 
         LinearLayout terminal = new LinearLayout(this);
         terminal.setOrientation(LinearLayout.HORIZONTAL);
@@ -298,7 +504,7 @@ public final class MainActivity extends Activity {
         command.setTextColor(WHITE);
         command.setHintTextColor(MUTED);
         command.setTextSize(12);
-        command.setHint("Enter server console command…");
+        command.setHint(tr("Enter server console command…"));
         command.setImeOptions(EditorInfo.IME_ACTION_SEND);
         command.setBackground(round(0xff080808, BORDER, 9));
         command.setPadding(dp(10), 0, dp(10), 0);
@@ -311,7 +517,8 @@ public final class MainActivity extends Activity {
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendConsoleCommand(server, command); return true; }
             return false;
         });
-        currentParent().addView(terminal);
+        consolePanel.addView(terminal);
+        currentParent().addView(consolePanel);
         cardEnd();
     }
 
@@ -324,8 +531,8 @@ public final class MainActivity extends Activity {
     }
 
         private void showCreateServerChoice() {
-        new AlertDialog.Builder(this).setTitle("Create Bedrock server")
-                .setItems(new String[]{"Automatic · safe defaults and free ports", "Professional · custom settings"},
+        new AlertDialog.Builder(this).setTitle(tr("Create Bedrock server"))
+                .setItems(localizedArray(new String[]{"Automatic · safe defaults and free ports", "Professional · custom settings"}),
                         (dialog, choice) -> {
                             if (choice == 0) showAutomaticServerDialog();
                             else showProfessionalServerDialog();
@@ -338,7 +545,7 @@ public final class MainActivity extends Activity {
         input.setTextColor(WHITE);
         input.setHintTextColor(MUTED);
         input.setTextSize(14);
-        input.setHint(hint);
+        input.setHint(tr(hint));
         input.setText(value);
         input.setPadding(dp(10), dp(6), dp(10), dp(6));
         input.setBackground(round(0xff080808, BORDER, 8));
@@ -355,7 +562,7 @@ public final class MainActivity extends Activity {
 
     private Spinner formSpinner(String[] values, int selected) {
         Spinner spinner = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, values);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, localizedArray(values));
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
         spinner.setSelection(selected);
@@ -364,7 +571,7 @@ public final class MainActivity extends Activity {
 
     private CheckBox formCheck(String label, boolean checked) {
         CheckBox box = new CheckBox(this);
-        box.setText(label);
+        box.setText(tr(label));
         box.setTextColor(WHITE);
         box.setTextSize(13);
         box.setChecked(checked);
@@ -382,8 +589,8 @@ public final class MainActivity extends Activity {
             privateFileDirectory = repository.home();
             render();
         } catch (Exception error) {
-            new AlertDialog.Builder(this).setTitle("Could not create server")
-                    .setMessage(error.getMessage()).setPositiveButton("OK", null).show();
+            new AlertDialog.Builder(this).setTitle(tr("Could not create server"))
+                    .setMessage(error.getMessage()).setPositiveButton(tr("OK"), null).show();
         }
     }
 
@@ -393,9 +600,9 @@ public final class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         form.addView(text("Uses an unused IPv4/IPv6 port pair and secure private app storage.", 12, MUTED, false));
         addFormField(form, "Server name", name);
-        new AlertDialog.Builder(this).setTitle("Automatic server setup").setView(form)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Create", (dialog, which) -> {
+        new AlertDialog.Builder(this).setTitle(tr("Automatic server setup")).setView(form)
+                .setNegativeButton(tr("Cancel"), null)
+                .setPositiveButton(tr("Create"), (dialog, which) -> {
                     try {
                         int[] ports = repository.nextAvailablePortPair();
                         saveCreatedServer(name.getText().toString().trim(), ports[0], ports[1],
@@ -437,9 +644,9 @@ public final class MainActivity extends Activity {
             form.addView(cheats); form.addView(online); form.addView(texture);
             ScrollView scroller = new ScrollView(this);
             scroller.addView(form);
-            new AlertDialog.Builder(this).setTitle("Professional Bedrock settings").setView(scroller)
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Create", (dialog, which) -> {
+            new AlertDialog.Builder(this).setTitle(tr("Professional Bedrock settings")).setView(scroller)
+                    .setNegativeButton(tr("Cancel"), null)
+                    .setPositiveButton(tr("Create"), (dialog, which) -> {
                         try {
                             saveCreatedServer(name.getText().toString().trim(),
                                     Integer.parseInt(port.getText().toString().trim()),
@@ -453,8 +660,8 @@ public final class MainActivity extends Activity {
                                     Integer.parseInt(tickDistance.getText().toString().trim()),
                                     String.valueOf(permission.getSelectedItem()), texture.isChecked());
                         } catch (Exception error) {
-                            new AlertDialog.Builder(this).setTitle("Invalid server settings")
-                                    .setMessage(error.getMessage()).setPositiveButton("OK", null).show();
+                            new AlertDialog.Builder(this).setTitle(tr("Invalid server settings"))
+                                    .setMessage(error.getMessage()).setPositiveButton(tr("OK"), null).show();
                         }
                     }).show();
         } catch (Exception error) {
@@ -609,9 +816,9 @@ public final class MainActivity extends Activity {
 
     private void createPrivateFolder() {
         EditText name = formInput("Folder name", "", false);
-        new AlertDialog.Builder(this).setTitle("Create private folder").setView(name)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Create", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle(tr("Create private folder")).setView(name)
+                .setNegativeButton(tr("Cancel"), null)
+                .setPositiveButton(tr("Create"), (d, w) -> {
                     String safe = ServerRepository.safeName(name.getText().toString(), "NewFolder");
                     File folder = new File(privateFileDirectory, safe);
                     if (!folder.mkdirs()) toast("Could not create folder.");
@@ -622,9 +829,9 @@ public final class MainActivity extends Activity {
     private void createExternalFolder() {
         if (phoneStorageDirectory == null) return;
         EditText name = formInput("Folder name", "", false);
-        new AlertDialog.Builder(this).setTitle("Create phone folder").setView(name)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Create", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle(tr("Create phone folder")).setView(name)
+                .setNegativeButton(tr("Cancel"), null)
+                .setPositiveButton(tr("Create"), (d, w) -> {
                     String safe = ServerRepository.safeName(name.getText().toString(), "NewFolder");
                     if (phoneStorageDirectory.createDirectory(safe) == null) toast("Folder creation was blocked by the storage provider.");
                     render();
@@ -633,13 +840,13 @@ public final class MainActivity extends Activity {
 
     private void showPrivateFileActions(File item) {
         String[] actions = item.isDirectory() ? new String[]{"Open", "Rename", "Delete"} : new String[]{"Rename", "Delete"};
-        new AlertDialog.Builder(this).setTitle(item.getName()).setItems(actions, (d, which) -> {
+        new AlertDialog.Builder(this).setTitle(item.getName()).setItems(localizedArray(actions), (d, which) -> {
             String action = actions[which];
             if ("Open".equals(action)) { privateFileDirectory = item; render(); }
             else if ("Rename".equals(action)) renamePrivateFile(item);
-            else if ("Delete".equals(action)) new AlertDialog.Builder(this).setTitle("Delete item?")
+            else if ("Delete".equals(action)) new AlertDialog.Builder(this).setTitle(tr("Delete item?"))
                     .setMessage("This permanently deletes " + item.getName() + " from the app-private folder.")
-                    .setNegativeButton("Cancel", null).setPositiveButton("Delete", (x, y) -> {
+                    .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Delete"), (x, y) -> {
                         ServerRepository.deleteRecursively(item); render();
                     }).show();
         }).show();
@@ -647,8 +854,8 @@ public final class MainActivity extends Activity {
 
     private void renamePrivateFile(File item) {
         EditText name = formInput("New name", item.getName(), false);
-        new AlertDialog.Builder(this).setTitle("Rename").setView(name)
-                .setNegativeButton("Cancel", null).setPositiveButton("Save", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle(tr("Rename")).setView(name)
+                .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Save"), (d, w) -> {
                     String safe = ServerRepository.safeName(name.getText().toString(), item.getName());
                     File target = new File(item.getParentFile(), safe);
                     if (target.exists() || !item.renameTo(target)) toast("Could not rename this item.");
@@ -666,15 +873,15 @@ public final class MainActivity extends Activity {
             else if ("Copy into private storage".equals(action)) copyExternalFileToPrivate(item);
             else if ("Rename".equals(action)) {
                 EditText name = formInput("New name", item.getName(), false);
-                new AlertDialog.Builder(this).setTitle("Rename phone item").setView(name)
-                        .setNegativeButton("Cancel", null).setPositiveButton("Save", (x, y) -> {
+                new AlertDialog.Builder(this).setTitle(tr("Rename phone item")).setView(name)
+                        .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Save"), (x, y) -> {
                             if (!item.renameTo(ServerRepository.safeName(name.getText().toString(), item.getName())))
                                 toast("The storage provider refused the rename.");
                             render();
                         }).show();
-            } else new AlertDialog.Builder(this).setTitle("Delete phone item?")
+            } else new AlertDialog.Builder(this).setTitle(tr("Delete phone item?"))
                     .setMessage("Delete " + item.getName() + "? Android may restrict deletion for some folders.")
-                    .setNegativeButton("Cancel", null).setPositiveButton("Delete", (x, y) -> {
+                    .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Delete"), (x, y) -> {
                         if (!item.delete()) toast("The storage provider refused the delete.");
                         render();
                     }).show();
@@ -708,6 +915,21 @@ public final class MainActivity extends Activity {
     private void renderSettings() {
         section("Settings");
         cardStart();
+        addText("Language", 14, MUTED, true);
+        addText("Choose the app language. English is used by default.", 12, MUTED, false);
+        LinearLayout languageRow = new LinearLayout(this);
+        languageRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button englishLanguage = button("English", !isPersian(), false, v -> setLanguage("en"));
+        Button persianLanguage = button("فارسی", isPersian(), false, v -> setLanguage("fa"));
+        LinearLayout.LayoutParams languageButton = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        languageButton.setMargins(0, 0, dp(6), 0);
+        languageRow.addView(englishLanguage, languageButton);
+        languageRow.addView(persianLanguage, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        currentParent().addView(languageRow);
+        cardEnd();
+
+        addGap(8);
+        cardStart();
         addText("Private app storage", 14, MUTED, true);
         addText(repository.home().getAbsolutePath(), 12, WHITE, false);
         addText("Server folders, logs and the Linux runtime stay inside this app. No Termux package, permission or intent is used when the server starts.", 12, MUTED, false);
@@ -740,23 +962,23 @@ public final class MainActivity extends Activity {
 
     private void installRuntimeNow() {
         ProgressDialog dialog = new ProgressDialog(this);
-        dialog.setTitle("Linux runtime");
-        dialog.setMessage("Preparing bundled offline runtime…");
+        dialog.setTitle(tr("Linux runtime"));
+        dialog.setMessage(tr("Preparing bundled offline runtime…"));
         dialog.setCancelable(false);
         dialog.show();
         io.execute(() -> {
             try {
-                RuntimeInstaller.ensureInstalled(this, stage -> runOnUiThread(() -> dialog.setMessage(stage)));
+                RuntimeInstaller.ensureInstalled(this, stage -> runOnUiThread(() -> dialog.setMessage(tr(stage))));
                 runOnUiThread(() -> {
                     dialog.dismiss();
-                    Toast.makeText(this, "Linux runtime is ready.", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, tr("Linux runtime is ready."), Toast.LENGTH_LONG).show();
                     render();
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     dialog.dismiss();
-                    new AlertDialog.Builder(this).setTitle("Runtime installation failed")
-                            .setMessage(error.getMessage()).setPositiveButton("OK", null).show();
+                    new AlertDialog.Builder(this).setTitle(tr("Runtime installation failed"))
+                            .setMessage(error.getMessage()).setPositiveButton(tr("OK"), null).show();
                 });
             }
         });
@@ -764,7 +986,7 @@ public final class MainActivity extends Activity {
 
     private Switch toggle(String label, String key, boolean fallback) {
         Switch control = new Switch(this);
-        control.setText(label);
+        control.setText(tr(label));
         control.setTextColor(WHITE);
         control.setTextSize(13);
         control.setPadding(0, dp(8), 0, dp(8));
@@ -778,7 +1000,7 @@ public final class MainActivity extends Activity {
         if (servers.isEmpty()) { toast("Import a Bedrock server first."); return; }
         String[] names = new String[servers.size()];
         for (int i = 0; i < servers.size(); i++) names[i] = servers.get(i).getName();
-        new AlertDialog.Builder(this).setTitle("Install pack into which server?")
+        new AlertDialog.Builder(this).setTitle(tr("Install pack into which server?"))
                 .setItems(names, (dialog, index) -> io.execute(() -> {
                     try {
                         String message = PackInstaller.install(pack, servers.get(index));
@@ -794,10 +1016,10 @@ public final class MainActivity extends Activity {
             toast("Stop this server before removing it.");
             return;
         }
-        new AlertDialog.Builder(this).setTitle("Remove server?")
+        new AlertDialog.Builder(this).setTitle(tr("Remove server?"))
                 .setMessage("This deletes the app's imported copy of " + server.getName() + ". It does not delete any original folder you imported from.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Remove", (dialog, which) -> {
+                .setNegativeButton(tr("Cancel"), null)
+                .setPositiveButton(tr("Remove"), (dialog, which) -> {
                     if (isMarkedRunning(server)) {
                         toast("Stop this server before removing it.");
                         return;
@@ -843,7 +1065,7 @@ public final class MainActivity extends Activity {
             getContentResolver().takePersistableUriPermission(uri, data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
         } catch (SecurityException ignored) { }
         ProgressDialog dialog = new ProgressDialog(this);
-        dialog.setMessage("Importing files…");
+        dialog.setMessage(tr("Importing files…"));
         dialog.setCancelable(false);
         dialog.show();
         io.execute(() -> {
@@ -872,7 +1094,7 @@ public final class MainActivity extends Activity {
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     dialog.dismiss();
-                    new AlertDialog.Builder(this).setTitle("Import failed").setMessage(error.getMessage()).setPositiveButton("OK", null).show();
+                    new AlertDialog.Builder(this).setTitle(tr("Import failed")).setMessage(error.getMessage()).setPositiveButton(tr("OK"), null).show();
                 });
             }
         });
@@ -946,7 +1168,7 @@ public final class MainActivity extends Activity {
                     File server = new File(tag.substring(7));
                     boolean running = isMarkedRunning(server);
                     TextView state = (TextView) child;
-                    state.setText(running ? "Running" : "Stopped");
+                    state.setText(tr(running ? "Running" : "Stopped"));
                     state.setBackground(round(running ? GREEN : BORDER, running ? GREEN : BORDER, 20));
                 } else if (tag.startsWith("button:")) {
                     String[] parts = tag.split(":", 3);
@@ -979,7 +1201,7 @@ public final class MainActivity extends Activity {
 
     private TextView text(String value, int size, int color, boolean bold) {
         TextView view = new TextView(this);
-        view.setText(value);
+        view.setText(tr(value));
         view.setTextColor(color);
         view.setTextSize(size);
         if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -995,7 +1217,7 @@ public final class MainActivity extends Activity {
 
     private Button button(String label, boolean filled, boolean unused, View.OnClickListener listener) {
         Button button = new Button(this);
-        button.setText(label);
+        button.setText(tr(label));
         button.setAllCaps(false);
         button.setTextSize(13);
         button.setTextColor(WHITE);
@@ -1028,7 +1250,7 @@ public final class MainActivity extends Activity {
     }
 
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
-    private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+    private void toast(String message) { Toast.makeText(this, tr(message), Toast.LENGTH_LONG).show(); }
     private void hideKeyboard(View view) {
         Object service = getSystemService(INPUT_METHOD_SERVICE);
         if (service instanceof android.view.inputmethod.InputMethodManager) {
