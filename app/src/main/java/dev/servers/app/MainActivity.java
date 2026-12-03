@@ -120,7 +120,7 @@ public final class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("servers", 22, WHITE, true);
+        TextView title = text("◯", 22, WHITE, true);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(chip("Bedrock", BORDER));
         root.addView(header);
@@ -333,9 +333,9 @@ public final class MainActivity extends Activity {
         cardStart();
         addText("Linux runtime", 14, MUTED, true);
         File marker = new File(repository.home(), "runtime-v0.0.2.ready");
-        addText(marker.isFile() ? "Installed" : "Will download on first Start", 15, marker.isFile() ? GREEN : ORANGE, true);
-        addText("The first server launch downloads the ARM64 Ubuntu runtime, Java 21, Box64 and verifies the archive checksum. A public GitHub repository is required for this download.", 12, MUTED, false);
-        addButton("Download / repair runtime", true, v -> installRuntimeNow());
+        addText(marker.isFile() ? "Installed" : "Included in APK · installs on first Start", 15, marker.isFile() ? GREEN : ORANGE, true);
+        addText("Ubuntu ARM64, Java 21 and Box64 are included inside this APK. The app extracts them into private storage on first Start and verifies the built-in SHA-256 checksum. No public runtime download is used.", 12, MUTED, false);
+        addButton("Install / repair runtime", true, v -> installRuntimeNow());
         cardEnd();
 
         addGap(8);
@@ -351,7 +351,7 @@ public final class MainActivity extends Activity {
         addGap(8);
         cardStart();
         addText("About", 14, MUTED, true);
-        addText("SR-EDITOR " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") · ARM64", 16, WHITE, true);
+        addText("◯ " + BuildConfig.VERSION_NAME + " · ARM64", 16, WHITE, true);
         addText("Bedrock and Java Linux servers · Box64 x86_64 support · Independent server consoles", 12, MUTED, false);
         cardEnd();
     }

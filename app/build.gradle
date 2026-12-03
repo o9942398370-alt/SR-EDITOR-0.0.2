@@ -11,10 +11,9 @@ android {
         applicationId 'dev.servers.app'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.0.2'
+        versionCode 2
+        versionName '0.0.3'
         ndk { abiFilters 'arm64-v8a' }
-        buildConfigField 'String', 'RUNTIME_ASSET_URL', '"' + runtimeAssetUrl() + '"'
     }
 
     buildFeatures { buildConfig true }
@@ -23,6 +22,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    androidResources { noCompress += ['xz'] }
 
     packaging {
         jniLibs { useLegacyPackaging true }
@@ -41,11 +42,6 @@ android {
     }
 }
 
-String runtimeAssetUrl() {
-    String repo = (project.findProperty('githubRepository') ?: System.getenv('GITHUB_REPOSITORY') ?: '').toString().trim()
-    if (!repo.matches('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')) return ''
-    return "https://github.com/${repo}/releases/latest/download/runtime-arm64-v0.0.2.tar.xz"
-}
 
 dependencies {
     implementation 'androidx.documentfile:documentfile:1.0.1'

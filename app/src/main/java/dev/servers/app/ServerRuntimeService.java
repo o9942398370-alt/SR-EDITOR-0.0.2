@@ -78,7 +78,7 @@ public final class ServerRuntimeService extends Service {
         workers = java.util.concurrent.Executors.newCachedThreadPool();
         createNotificationChannel();
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        if (pm != null) wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SR-EDITOR:ServerRuntime");
+        if (pm != null) wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "◯:ServerRuntime");
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -110,7 +110,7 @@ public final class ServerRuntimeService extends Service {
         String key = serverFolder.getAbsolutePath();
         Running existing = running.get(key);
         if (existing != null && existing.process.isAlive()) {
-            appendLog(serverFolder, "[SR-EDITOR] This server is already running.");
+            appendLog(serverFolder, "[◯] This server is already running.");
             return;
         }
         startingServers.add(key);
@@ -169,7 +169,7 @@ public final class ServerRuntimeService extends Service {
             env.put("PROOT_L2S_DIR", l2s.getAbsolutePath());
             env.put("PROOT_NO_SECCOMP", "1");
 
-            appendLog(serverFolder, "[SR-EDITOR] Starting " + serverRoot.getName() + "…");
+            appendLog(serverFolder, "[◯] Starting " + serverRoot.getName() + "…");
             Process process = builder.start();
             Running runningServer = new Running(serverFolder, process);
             running.put(key, runningServer);
@@ -252,7 +252,7 @@ public final class ServerRuntimeService extends Service {
         if (start.isFile()) return "exec /bin/bash ./start.sh";
         if (bedrock.isFile()) {
             String marker = readPrefix(bedrock);
-            if (marker.contains("SR-EDITOR BOX64 WRAPPER")) return "exec ./bedrock_server";
+            if (marker.contains("◯ BOX64 WRAPPER")) return "exec ./bedrock_server";
             int machine = readElfMachine(bedrock);
             if (machine == 62) return "exec /usr/local/bin/box64 ./bedrock_server";
             if (machine == 183) return "exec ./bedrock_server";
@@ -269,7 +269,7 @@ public final class ServerRuntimeService extends Service {
 
     private static void prepareBedrockExecutable(File serverRoot, File bedrock) throws java.io.IOException {
         String firstLine = readPrefix(bedrock);
-        if (firstLine.contains("SR-EDITOR BOX64 WRAPPER")) {
+        if (firstLine.contains("◯ BOX64 WRAPPER")) {
             bedrock.setExecutable(true, false);
             return;
         }
@@ -287,7 +287,7 @@ public final class ServerRuntimeService extends Service {
             while (original.exists());
         }
         if (!bedrock.renameTo(original)) throw new java.io.IOException("Could not prepare the x86_64 Bedrock executable for Box64");
-        String wrapper = "#!/bin/sh\n# SR-EDITOR BOX64 WRAPPER\nexec /usr/local/bin/box64 " + shellQuote("./" + original.getName()) + " \"$@\"\n";
+        String wrapper = "#!/bin/sh\n# ◯ BOX64 WRAPPER\nexec /usr/local/bin/box64 " + shellQuote("./" + original.getName()) + " \"$@\"\n";
         try (FileOutputStream out = new FileOutputStream(bedrock)) {
             out.write(wrapper.getBytes(StandardCharsets.UTF_8));
             out.getFD().sync();
@@ -351,7 +351,7 @@ public final class ServerRuntimeService extends Service {
             int code = -1;
             try {
                 code = server.process.waitFor();
-                appendLog(server.serverFolder, "[SR-EDITOR] Server process exited with code " + code + ".");
+                appendLog(server.serverFolder, "[◯] Server process exited with code " + code + ".");
             } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             String key = server.serverFolder.getAbsolutePath();
             boolean removed = running.remove(key, server);
@@ -378,7 +378,7 @@ public final class ServerRuntimeService extends Service {
         intentionalStops.add(key);
         Running server = running.get(key);
         if (server == null) {
-            appendLog(folder, "[SR-EDITOR] This server is not running.");
+            appendLog(folder, "[◯] This server is not running.");
             updateRunningMarker(folder, false);
             persistServer(key, false);
             intentionalStops.remove(key);
@@ -395,7 +395,7 @@ public final class ServerRuntimeService extends Service {
         } catch (Exception error) {
             server.process.destroyForcibly();
         }
-        appendLog(folder, "[SR-EDITOR] Stop requested.");
+        appendLog(folder, "[◯] Stop requested.");
         if (!server.process.isAlive() && running.remove(key, server)) {
             // The reader thread will also observe process exit. Removing the exact
             // instance here makes that second cleanup a no-op; consume the stop flag.
@@ -411,7 +411,7 @@ public final class ServerRuntimeService extends Service {
         if (command == null || command.trim().isEmpty()) return;
         Running server = running.get(folder.getAbsolutePath());
         if (server == null || !server.process.isAlive()) {
-            appendLog(folder, "[SR-EDITOR] Start this server before sending console commands.");
+            appendLog(folder, "[◯] Start this server before sending console commands.");
             maybeStopService();
             return;
         }
@@ -437,10 +437,10 @@ public final class ServerRuntimeService extends Service {
         if (attempts > 5) {
             restartAttempts.remove(key);
             persistServer(key, false);
-            appendLog(server.serverFolder, "[SR-EDITOR] Auto-restart stopped after five consecutive failures.");
+            appendLog(server.serverFolder, "[◯] Auto-restart stopped after five consecutive failures.");
             return;
         }
-        appendLog(server.serverFolder, "[SR-EDITOR] Unexpected exit (" + exitCode + "). Restart " + attempts + "/5 in 4 seconds…");
+        appendLog(server.serverFolder, "[◯] Unexpected exit (" + exitCode + "). Restart " + attempts + "/5 in 4 seconds…");
         submitWork(() -> {
             try { Thread.sleep(4000); }
             catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
@@ -559,7 +559,7 @@ public final class ServerRuntimeService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         return builder.setSmallIcon(R.drawable.ic_stat_server)
-                .setContentTitle("SR-EDITOR")
+                .setContentTitle("◯")
                 .setContentText(title)
                 .setContentIntent(pending)
                 .setOngoing(!running.isEmpty())

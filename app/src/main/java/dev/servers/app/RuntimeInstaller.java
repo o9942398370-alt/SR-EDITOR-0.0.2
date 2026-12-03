@@ -11,17 +11,16 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Downloads and integrity-checks the ARM64 Linux runtime before the first server launch. */
+/** Installs and integrity-checks the ARM64 Linux runtime bundled inside this APK. */
 public final class RuntimeInstaller {
-    private static final String ARCHIVE_NAME = "runtime-arm64-v0.0.2.tar.xz";
-    private static final long MAX_DOWNLOAD_BYTES = 2L * 1024L * 1024L * 1024L;
+    private static final String ARCHIVE_ASSET = "runtime-arm64.tar.xz";
+    private static final String CHECKSUM_ASSET = "runtime-arm64.tar.xz.sha256";
+    private static final long MAX_ARCHIVE_BYTES = 2L * 1024L * 1024L * 1024L;
     private static final long MAX_EXPANDED_BYTES = 6L * 1024L * 1024L * 1024L;
     private static final int MAX_ENTRIES = 350_000;
 
@@ -36,17 +35,14 @@ public final class RuntimeInstaller {
         if (marker.isFile() && isRegularFileInRootfs(rootfs, "/usr/bin/java") && isRegularFileInRootfs(rootfs, "/usr/local/bin/box64")) {
             return rootfs;
         }
-        if (BuildConfig.RUNTIME_ASSET_URL == null || BuildConfig.RUNTIME_ASSET_URL.trim().isEmpty()) {
-            throw new IOException("Runtime release URL is missing. Build this APK from your public GitHub repository's Actions workflow.");
-        }
         ensureDirectory(home);
-        File cache = new File(context.getCacheDir(), "runtime-downloads");
+        File cache = new File(context.getCacheDir(), "runtime-assets");
         ensureDirectory(cache);
-        File archive = new File(cache, ARCHIVE_NAME);
-        File checksum = new File(cache, ARCHIVE_NAME + ".sha256");
-        if (progress != null) progress.onProgress("Downloading Linux runtime (first launch only)…");
-        download(BuildConfig.RUNTIME_ASSET_URL, archive, MAX_DOWNLOAD_BYTES);
-        download(BuildConfig.RUNTIME_ASSET_URL + ".sha256", checksum, 64 * 1024);
+        File archive = new File(cache, ARCHIVE_ASSET);
+        File checksum = new File(cache, CHECKSUM_ASSET);
+        if (progress != null) progress.onProgress("Preparing bundled Linux runtime…");
+        copyAsset(context, ARCHIVE_ASSET, archive, MAX_ARCHIVE_BYTES);
+        copyAsset(context, CHECKSUM_ASSET, checksum, 64 * 1024);
         String expected = readFirstToken(checksum);
         if (expected.length() != 64) throw new IOException("The runtime checksum file is invalid");
         if (progress != null) progress.onProgress("Verifying runtime checksum…");
@@ -54,7 +50,7 @@ public final class RuntimeInstaller {
         if (!expected.equalsIgnoreCase(actual)) {
             //noinspection ResultOfMethodCallIgnored
             archive.delete();
-            throw new IOException("Runtime checksum mismatch. Download the APK and runtime from the same latest release.");
+            throw new IOException("Bundled runtime checksum mismatch. This APK may be incomplete; reinstall the same APK.");
         }
 
         if (progress != null) progress.onProgress("Extracting Linux environment…");
@@ -214,35 +210,33 @@ public final class RuntimeInstaller {
         return resolved.toFile();
     }
 
-    private static void download(String urlText, File destination, long maxBytes) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(urlText).openConnection();
-        connection.setConnectTimeout(20_000);
-        connection.setReadTimeout(90_000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "SR-EDITOR/0.0.2 Android");
+    private static void copyAsset(android.content.Context context, String assetName, File destination, long maxBytes) throws IOException {
         File part = new File(destination.getAbsolutePath() + ".part");
-        try {
-            int code = connection.getResponseCode();
-            if (code != 200) throw new IOException("Runtime download returned HTTP " + code + ". Check that the GitHub repository is public and its latest release has the runtime asset.");
-            long declared = connection.getContentLengthLong();
-            if (declared > maxBytes) throw new IOException("Download is larger than the allowed size");
-            try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(part)) {
-                byte[] buffer = new byte[128 * 1024];
-                long total = 0;
-                int n;
-                while ((n = in.read(buffer)) != -1) {
-                    total += n;
-                    if (total > maxBytes) throw new IOException("Download exceeded the size limit");
-                    out.write(buffer, 0, n);
-                }
-                out.getFD().sync();
+        try (InputStream in = context.getAssets().open(assetName);
+             FileOutputStream out = new FileOutputStream(part)) {
+            byte[] buffer = new byte[128 * 1024];
+            long total = 0;
+            int n;
+            while ((n = in.read(buffer)) != -1) {
+                total += n;
+                if (total > maxBytes) throw new IOException("Bundled runtime asset exceeds the allowed size");
+                out.write(buffer, 0, n);
             }
-            if (destination.exists() && !destination.delete()) throw new IOException("Could not replace old runtime download");
-            if (!part.renameTo(destination)) throw new IOException("Could not finalize runtime download");
-        } finally {
-            connection.disconnect();
+            out.getFD().sync();
+        } catch (IOException error) {
             //noinspection ResultOfMethodCallIgnored
             part.delete();
+            throw new IOException("Required runtime asset is missing or unreadable inside this APK: " + assetName, error);
+        }
+        if (destination.exists() && !destination.delete()) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            throw new IOException("Could not replace the cached runtime asset");
+        }
+        if (!part.renameTo(destination)) {
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+            throw new IOException("Could not prepare the bundled runtime asset");
         }
     }
 

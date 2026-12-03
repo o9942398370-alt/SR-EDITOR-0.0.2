@@ -38,15 +38,18 @@ diagnostics_workflow = (root / '.github/workflows/diagnostics.yml').read_text()
 main_activity = (root / 'app/src/main/java/dev/servers/app/MainActivity.java').read_text()
 strings = (root / 'app/src/main/res/values/strings.xml').read_text()
 
-assert re.search(r"versionName\s+'0\.0\.2'", app), 'Gradle versionName must be 0.0.2'
-assert re.search(r'versionCode\s+1\b', app), 'Gradle versionCode must be 1'
-assert 'runtime-arm64-v0.0.2.tar.xz' in app
-assert 'runtime-arm64-v0.0.2.tar.xz' in runtime_java
+assert re.search(r"versionName\s+'0\.0\.3'", app), 'Gradle versionName must be 0.0.3'
+assert re.search(r'versionCode\s+2\b', app), 'Gradle versionCode must be 2'
+assert 'runtime-arm64-v0.0.2.tar.xz' not in app
+assert 'runtime-arm64.tar.xz' in runtime_java
+assert 'copyAsset(context, ARCHIVE_ASSET' in runtime_java
+assert 'RUNTIME_ASSET_URL' not in runtime_java and 'HttpURLConnection' not in runtime_java
 assert 'runtime-arm64-v0.0.2.tar.xz' in runtime_sh
 assert 'runtime-arm64-v0.0.2.tar.xz' in workflow
-assert 'SR-EDITOR-0.0.2-unsigned.apk' in workflow
-assert 'versionCode 1' in readme
+assert 'circle-0.0.3-unsigned.apk' in workflow
+assert 'versionCode 2' in readme
 assert 'DROIDNATIVE_COMMIT:' in workflow
+assert re.search(r'DROIDNATIVE_COMMIT:\s*([0-9a-f]+)', workflow).group(1) == re.search(r'DROIDNATIVE_COMMIT:\s*([0-9a-f]+)', diagnostics_workflow).group(1)
 assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtime_java, 'Runtime Java symlink checks must resolve guest paths inside rootfs'
 assert 'cleanup_proc_mount' in runtime_sh and 'util-linux' in runtime_sh, 'Runtime build must reliably unmount proc'
 assert 'refusing to archive' in runtime_sh, 'Runtime archive must reject an active proc mount'
@@ -57,8 +60,12 @@ assert 'Locate reusable successful diagnostics artifacts' in workflow, 'Producti
 assert 'diagnostics-proot-arm64' in workflow and 'diagnostics-runtime-arm64' in workflow, 'Production workflow must restore validated PRoot and runtime artifacts'
 assert 'actions: write' in workflow and 'deleteWorkflowRun' in workflow, 'Workflow must clean older runs using the Actions API'
 assert 'cancel-in-progress: true' in workflow, 'A new workflow must be able to replace a stuck run'
-assert 'text(\"servers\", 22' in main_activity, 'Original screen title must remain servers'
-assert '<string name=\"app_name\">֍</string>' in strings, 'Original launcher label must be preserved'
+assert 'text("◯", 22' in main_activity, 'App header must show the requested circle name'
+assert 'addText("◯ " + BuildConfig.VERSION_NAME + " · ARM64"' in main_activity, 'About line must omit the version code and old product name'
+assert 'No public runtime download is used.' in main_activity, 'Runtime must be described as bundled, not downloaded'
+assert '<string name="app_name">◯</string>' in strings, 'Launcher label must be the requested circle name'
+assert 'app/src/main/assets/runtime-arm64.tar.xz' in workflow, 'Production APK must bundle the runtime asset'
+assert 'Embed the verified runtime inside the APK' in workflow, 'Production workflow must embed the runtime'
 
 manifest = ET.parse(root / 'app/src/main/AndroidManifest.xml').getroot()
 assert manifest.find('application').get('{http://schemas.android.com/apk/res/android}label') == '@string/app_name'
@@ -92,4 +99,4 @@ unzip -q vendor/box64-main.zip -d "$TMP"
 BOX_VERSION="$(awk '/BOX64_MAJOR/{major=$3} /BOX64_MINOR/{minor=$3} /BOX64_REVISION/{patch=$3} END{gsub(/[^0-9]/,"",major);gsub(/[^0-9]/,"",minor);gsub(/[^0-9]/,"",patch);print major "." minor "." patch}' "$TMP/box64-main/src/box64version.h")"
 [[ "$BOX_VERSION" == "0.4.5" ]] || { echo "Unexpected bundled Box64 version: $BOX_VERSION" >&2; exit 1; }
 
-echo "SR-EDITOR 0.0.2 preflight: PASS (version, manifest, scripts, source archive, and no private signing files)."
+echo "◯ 0.0.3 preflight: PASS (version, manifest, bundled runtime, scripts, and no private signing files)."

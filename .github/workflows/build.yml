@@ -1,4 +1,4 @@
-name: SR-EDITOR 0.0.2
+name: ◯ 0.0.3
 
 on:
   workflow_dispatch:
@@ -178,11 +178,12 @@ jobs:
           candidates.sort(key=lambda run: run.get("created_at", ""), reverse=True)
           for run in candidates:
               source = run["head_sha"]
-              # Reuse artifacts only when all non-build-workflow source files are unchanged.
+              # Reuse runtime artifacts only while their native runtime inputs are unchanged.
+              # UI, app metadata and APK packaging changes do not alter the built Ubuntu/PRoot payload.
               check = subprocess.run([
-                  "git", "diff", "--quiet", source, current, "--", ".",
-                  ":(exclude).github/workflows/build.yml",
-                  ":(exclude)scripts/check-project.sh"
+                  "git", "diff", "--quiet", source, current, "--",
+                  "scripts/build-runtime-arm64.sh",
+                  "vendor/box64-main.zip"
               ])
               if check.returncode == 0:
                   print(run["id"])
@@ -255,6 +256,16 @@ jobs:
           run-id: ${{ steps.diagnostics.outputs.run_id }}
           path: dist
 
+      - name: Embed the verified runtime inside the APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/runtime-arm64-v0.0.2.tar.xz
+          test -s dist/runtime-arm64-v0.0.2.tar.xz.sha256
+          mkdir -p app/src/main/assets
+          install -m 0644 dist/runtime-arm64-v0.0.2.tar.xz app/src/main/assets/runtime-arm64.tar.xz
+          install -m 0644 dist/runtime-arm64-v0.0.2.tar.xz.sha256 app/src/main/assets/runtime-arm64.tar.xz.sha256
+
       - name: Verify restored runtime archive
         shell: bash
         run: |
@@ -277,34 +288,32 @@ jobs:
           set -euo pipefail
           gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
           mkdir -p dist
-          install -m 0644 app/build/outputs/apk/release/app-release-unsigned.apk dist/SR-EDITOR-0.0.2-unsigned.apk
-          sha256sum dist/SR-EDITOR-0.0.2-unsigned.apk > dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
-          test -s dist/SR-EDITOR-0.0.2-unsigned.apk
+          install -m 0644 app/build/outputs/apk/release/app-release-unsigned.apk dist/circle-0.0.3-unsigned.apk
+          sha256sum dist/circle-0.0.3-unsigned.apk > dist/circle-0.0.3-unsigned.apk.sha256
+          test -s dist/circle-0.0.3-unsigned.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SR-EDITOR-APK
+          name: CIRCLE-APP-APK
           path: |
-            dist/SR-EDITOR-0.0.2-unsigned.apk
-            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
+            dist/circle-0.0.3-unsigned.apk
+            dist/circle-0.0.3-unsigned.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish APK and runtime release assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: sr-editor-0.0.2-build-${{ github.run_number }}-${{ github.run_attempt }}
-          name: SR-EDITOR 0.0.2 build ${{ github.run_number }}.${{ github.run_attempt }}
+          tag_name: circle-0.0.3-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: ◯ 0.0.3 build ${{ github.run_number }}.${{ github.run_attempt }}
           overwrite_files: true
           target_commitish: ${{ github.sha }}
           make_latest: true
           draft: false
           prerelease: false
           files: |
-            dist/SR-EDITOR-0.0.2-unsigned.apk
-            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
-            dist/runtime-arm64-v0.0.2.tar.xz
-            dist/runtime-arm64-v0.0.2.tar.xz.sha256
+            dist/circle-0.0.3-unsigned.apk
+            dist/circle-0.0.3-unsigned.apk.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
