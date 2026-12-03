@@ -56,8 +56,8 @@ jobs:
         run: |
           set -euo pipefail
           set +o pipefail
-yes | sdkmanager --licenses >/dev/null
-set -o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
           test -d "$ANDROID_SDK_ROOT/platforms/android-35"
           test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
@@ -85,8 +85,8 @@ set -o pipefail
       - name: Install Android NDK
         run: |
           set +o pipefail
-yes | sdkmanager --licenses >/dev/null
-set -o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
           sdkmanager "ndk;${ANDROID_NDK_VERSION}"
       - name: Build DroidNative PRoot
         shell: bash
@@ -237,8 +237,8 @@ set -o pipefail
       - name: Install Android SDK and NDK components
         run: |
           set +o pipefail
-yes | sdkmanager --licenses >/dev/null
-set -o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
       - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
