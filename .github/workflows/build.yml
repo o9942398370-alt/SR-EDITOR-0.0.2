@@ -1,9 +1,9 @@
-name: ◯ 0.0.4
+name: ◯ 0.0.5
 
 on:
   workflow_dispatch:
   workflow_run:
-    workflows: ["◯ 0.0.4 — staged diagnostics"]
+    workflows: ["◯ 0.0.5 — staged diagnostics"]
     types: [completed]
 
 permissions: {}
@@ -281,32 +281,32 @@ jobs:
           set -euo pipefail
           gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
           mkdir -p dist
-          install -m 0644 app/build/outputs/apk/release/app-release-unsigned.apk dist/circle-0.0.4-unsigned.apk
-          sha256sum dist/circle-0.0.4-unsigned.apk > dist/circle-0.0.4-unsigned.apk.sha256
-          test -s dist/circle-0.0.4-unsigned.apk
+          install -m 0644 app/build/outputs/apk/release/app-release-unsigned.apk dist/circle-0.0.5-unsigned.apk
+          sha256sum dist/circle-0.0.5-unsigned.apk > dist/circle-0.0.5-unsigned.apk.sha256
+          test -s dist/circle-0.0.5-unsigned.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
           name: CIRCLE-APP-APK
           path: |
-            dist/circle-0.0.4-unsigned.apk
-            dist/circle-0.0.4-unsigned.apk.sha256
+            dist/circle-0.0.5-unsigned.apk
+            dist/circle-0.0.5-unsigned.apk.sha256
           if-no-files-found: error
           retention-days: 30
 
       - name: Publish APK and runtime release assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: circle-0.0.4-build-${{ github.run_number }}-${{ github.run_attempt }}
-          name: ◯ 0.0.4 build ${{ github.run_number }}.${{ github.run_attempt }}
+          tag_name: circle-0.0.5-build-${{ github.run_number }}-${{ github.run_attempt }}
+          name: ◯ 0.0.5 build ${{ github.run_number }}.${{ github.run_attempt }}
           overwrite_files: true
           target_commitish: ${{ github.event.workflow_run.head_sha || github.sha }}
           make_latest: true
           draft: false
           prerelease: false
           files: |
-            dist/circle-0.0.4-unsigned.apk
-            dist/circle-0.0.4-unsigned.apk.sha256
+            dist/circle-0.0.5-unsigned.apk
+            dist/circle-0.0.5-unsigned.apk.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
