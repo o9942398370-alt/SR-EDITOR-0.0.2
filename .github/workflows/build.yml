@@ -2,6 +2,10 @@ name: ◯ 0.0.5
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '.github/workflows/build.yml'
   workflow_run:
     workflows: ["◯ 0.0.5 — staged diagnostics"]
     types: [completed]
@@ -13,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  cleanup:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -79,8 +83,7 @@ jobs:
             core.info("Previous workflow runs cleanup completed.");
 
   build:
-    needs: cleanup
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success')
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     permissions:
       actions: read
       contents: write
