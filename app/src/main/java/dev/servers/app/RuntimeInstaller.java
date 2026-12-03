@@ -33,7 +33,7 @@ public final class RuntimeInstaller {
         File home = new File(context.getDataDir(), "home");
         File rootfs = new File(home, "rootfs");
         File marker = new File(home, "runtime-v0.0.2.ready");
-        if (marker.isFile() && new File(rootfs, "usr/bin/java").isFile() && new File(rootfs, "usr/local/bin/box64").isFile()) {
+        if (marker.isFile() && isRegularFileInRootfs(rootfs, "/usr/bin/java") && isRegularFileInRootfs(rootfs, "/usr/local/bin/box64")) {
             return rootfs;
         }
         if (BuildConfig.RUNTIME_ASSET_URL == null || BuildConfig.RUNTIME_ASSET_URL.trim().isEmpty()) {
@@ -70,9 +70,8 @@ public final class RuntimeInstaller {
             if (error instanceof IOException) throw (IOException) error;
             throw new IOException("Could not extract the Linux runtime", error);
         }
-        File javaBinary = new File(staging, "usr/bin/java");
-        File box64 = new File(staging, "usr/local/bin/box64");
-        if (!javaBinary.isFile() || !box64.isFile()) {
+        if (!isRegularFileInRootfs(staging, "/usr/bin/java")
+                || !isRegularFileInRootfs(staging, "/usr/local/bin/box64")) {
             deleteTree(staging);
             throw new IOException("The runtime archive is incomplete (Java or Box64 is missing)");
         }
@@ -153,6 +152,66 @@ public final class RuntimeInstaller {
             try { Os.symlink(link.getLinkName(), output.getAbsolutePath()); }
             catch (android.system.ErrnoException error) { throw new IOException("Could not create runtime symbolic link " + name, error); }
         }
+    }
+
+    /**
+     * Resolve Linux guest paths without letting Android interpret absolute guest symlinks
+     * from the device filesystem root. Ubuntu commonly makes /usr/bin/java a symlink chain.
+     */
+    private static boolean isRegularFileInRootfs(File rootfs, String guestPath) {
+        try {
+            File resolved = resolveRootfsPath(rootfs, guestPath);
+            return java.nio.file.Files.isRegularFile(
+                    resolved.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException error) {
+            return false;
+        }
+    }
+
+    private static File resolveRootfsPath(File rootfs, String guestPath) throws IOException {
+        java.nio.file.Path root = rootfs.getCanonicalFile().toPath();
+        String normalized = guestPath.replace('\\\\', '/');
+        while (normalized.startsWith("/")) normalized = normalized.substring(1);
+
+        java.nio.file.Path requested = root.resolve(normalized).normalize();
+        if (!requested.startsWith(root)) throw new IOException("Guest path escaped the runtime root");
+
+        java.util.ArrayDeque<java.nio.file.Path> pending = new java.util.ArrayDeque<>();
+        for (java.nio.file.Path component : root.relativize(requested)) pending.addLast(component);
+
+        java.nio.file.Path resolved = root;
+        int followedLinks = 0;
+        while (!pending.isEmpty()) {
+            java.nio.file.Path component = pending.removeFirst();
+            String part = component.toString();
+            if (part.isEmpty() || ".".equals(part)) continue;
+            if ("..".equals(part)) {
+                if (resolved.equals(root)) throw new IOException("Runtime symlink escaped the root");
+                resolved = resolved.getParent();
+                continue;
+            }
+
+            java.nio.file.Path next = resolved.resolve(component);
+            if (java.nio.file.Files.isSymbolicLink(next)) {
+                if (++followedLinks > 40) throw new IOException("Runtime contains a symbolic-link loop");
+                java.nio.file.Path target = java.nio.file.Files.readSymbolicLink(next);
+                if (target.isAbsolute()) resolved = root;
+                else resolved = next.getParent();
+
+                java.util.List<java.nio.file.Path> targetParts = new java.util.ArrayList<>();
+                for (java.nio.file.Path targetPart : target) targetParts.add(targetPart);
+                for (int i = targetParts.size() - 1; i >= 0; i--) {
+                    pending.addFirst(targetParts.get(i));
+                }
+            } else {
+                resolved = next;
+            }
+
+            if (!resolved.normalize().startsWith(root)) {
+                throw new IOException("Runtime symlink escaped the root");
+            }
+        }
+        return resolved.toFile();
     }
 
     private static void download(String urlText, File destination, long maxBytes) throws IOException {
