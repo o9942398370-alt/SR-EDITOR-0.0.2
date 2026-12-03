@@ -170,7 +170,7 @@ public final class RuntimeInstaller {
 
     private static File resolveRootfsPath(File rootfs, String guestPath) throws IOException {
         java.nio.file.Path root = rootfs.getCanonicalFile().toPath();
-        String normalized = guestPath.replace('\\\\', '/');
+        String normalized = guestPath.replace('\\', '/');
         while (normalized.startsWith("/")) normalized = normalized.substring(1);
 
         java.nio.file.Path requested = root.resolve(normalized).normalize();
