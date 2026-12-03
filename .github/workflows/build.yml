@@ -228,7 +228,11 @@ jobs:
           test -s dist/runtime-arm64-v0.0.2.tar.xz.sha256
           sha256sum --check dist/runtime-arm64-v0.0.2.tar.xz.sha256
           tar -tJf dist/runtime-arm64-v0.0.2.tar.xz > "$RUNNER_TEMP/runtime-files.txt"
-          grep -Eq '^\./usr/bin/java$|^usr/bin/java      - name: Set up Gradle
+          grep -Eq '^\./usr/bin/java$|^usr/bin/java$' "$RUNNER_TEMP/runtime-files.txt"
+          grep -Eq '^\./usr/local/bin/box64$|^usr/local/bin/box64$' "$RUNNER_TEMP/runtime-files.txt"
+          echo "Restored runtime contains ARM64 Java and Box64."
+
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -241,89 +245,6 @@ jobs:
           install -m 0644 app/build/outputs/apk/release/app-release-unsigned.apk dist/SR-EDITOR-0.0.2-unsigned.apk
           sha256sum dist/SR-EDITOR-0.0.2-unsigned.apk > dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
           test -s dist/SR-EDITOR-0.0.2-unsigned.apk
-
-      - name: Upload APK build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SR-EDITOR-APK
-          path: |
-            dist/SR-EDITOR-0.0.2-unsigned.apk
-            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish APK and runtime release assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: sr-editor-0.0.2-build-${{ github.run_number }}-${{ github.run_attempt }}
-          name: SR-EDITOR 0.0.2 build ${{ github.run_number }}.${{ github.run_attempt }}
-          overwrite_files: true
-          target_commitish: ${{ github.sha }}
-          make_latest: true
-          draft: false
-          prerelease: false
-          files: |
-            dist/SR-EDITOR-0.0.2-unsigned.apk
-            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
-            dist/runtime-arm64-v0.0.2.tar.xz
-            dist/runtime-arm64-v0.0.2.tar.xz.sha256
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
- "$RUNNER_TEMP/runtime-files.txt"
-          grep -Eq '^\./usr/local/bin/box64$|^usr/local/bin/box64      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-
-      - name: Build unsigned APK
-        run: |
-          gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
-          mkdir -p dist
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/SR-EDITOR-0.0.2-unsigned.apk
-          sha256sum dist/SR-EDITOR-0.0.2-unsigned.apk > dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
-
-      - name: Upload APK build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SR-EDITOR-APK
-          path: |
-            dist/SR-EDITOR-0.0.2-unsigned.apk
-            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish APK and runtime release assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: sr-editor-0.0.2-build-${{ github.run_number }}-${{ github.run_attempt }}
-          name: SR-EDITOR 0.0.2 build ${{ github.run_number }}.${{ github.run_attempt }}
-          overwrite_files: true
-          target_commitish: ${{ github.sha }}
-          make_latest: true
-          draft: false
-          prerelease: false
-          files: |
-            dist/SR-EDITOR-0.0.2-unsigned.apk
-            dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
-            dist/runtime-arm64-v0.0.2.tar.xz
-            dist/runtime-arm64-v0.0.2.tar.xz.sha256
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
- "$RUNNER_TEMP/runtime-files.txt"
-          echo "Restored runtime contains ARM64 Java and Box64."
-
-      - name: Set up Gradle
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
-
-      - name: Build unsigned APK
-        run: |
-          gradle --no-daemon :app:assembleRelease -PgithubRepository="$GITHUB_REPOSITORY"
-          mkdir -p dist
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/SR-EDITOR-0.0.2-unsigned.apk
-          sha256sum dist/SR-EDITOR-0.0.2-unsigned.apk > dist/SR-EDITOR-0.0.2-unsigned.apk.sha256
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
