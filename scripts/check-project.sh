@@ -46,6 +46,11 @@ assert 'runtime-arm64-v0.0.2.tar.xz' in workflow
 assert 'SR-EDITOR-0.0.2-unsigned.apk' in workflow
 assert 'versionCode 1' in readme
 assert 'DROIDNATIVE_COMMIT:' in workflow
+assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtime_java, 'Runtime Java symlink checks must resolve guest paths inside rootfs'
+assert 'cleanup_proc_mount' in runtime_sh and 'util-linux' in runtime_sh, 'Runtime build must reliably unmount proc'
+assert 'refusing to archive' in runtime_sh, 'Runtime archive must reject an active proc mount'
+assert 'actions: write' in workflow and 'deleteWorkflowRun' in workflow, 'Workflow must clean older runs using the Actions API'
+assert 'cancel-in-progress: true' in workflow, 'A new workflow must be able to replace a stuck run'
 assert 'text(\"servers\", 22' in main_activity, 'Original screen title must remain servers'
 assert '<string name=\"app_name\">֍</string>' in strings, 'Original launcher label must be preserved'
 
