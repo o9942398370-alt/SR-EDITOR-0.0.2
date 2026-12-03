@@ -51,7 +51,7 @@ assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtim
 assert 'cleanup_proc_mount' in runtime_sh and 'util-linux' in runtime_sh, 'Runtime build must reliably unmount proc'
 assert 'refusing to archive' in runtime_sh, 'Runtime archive must reject an active proc mount'
 assert 'BOX64_BUNDLE_DIR' in runtime_sh and 'sha256sum --check' in runtime_sh, 'Runtime must install and verify the host-downloaded Box64 bundle'
-assert 'Download Box64 x86 library bundle' in diagnostics_workflow, 'Diagnostics workflow must download the Box64 bundle outside QEMU'
+assert 'Test Box64 release API and downloadable assets' in diagnostics_workflow, 'Diagnostics workflow must validate and download the Box64 bundle'
 assert 'diagnostics-box64-bundle' in diagnostics_workflow, 'Diagnostics workflow must save the verified Box64 bundle'
 assert 'Locate reusable successful diagnostics artifacts' in workflow, 'Production workflow must reuse validated diagnostics artifacts'
 assert 'diagnostics-proot-arm64' in workflow and 'diagnostics-runtime-arm64' in workflow, 'Production workflow must restore validated PRoot and runtime artifacts'
