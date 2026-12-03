@@ -109,7 +109,10 @@ printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$ROOTFS/etc/resolv.conf"
 mkdir -p "$OUT"
 rm -f "$OUT/runtime-arm64-v0.0.2.tar.xz" "$OUT/runtime-arm64-v0.0.2.tar.xz.sha256"
 tar --numeric-owner --xattrs -C "$ROOTFS" -cJf "$OUT/runtime-arm64-v0.0.2.tar.xz" .
-sha256sum "$OUT/runtime-arm64-v0.0.2.tar.xz" > "$OUT/runtime-arm64-v0.0.2.tar.xz.sha256"
+(
+  cd "$ROOT"
+  sha256sum "dist/runtime-arm64-v0.0.2.tar.xz" > "dist/runtime-arm64-v0.0.2.tar.xz.sha256"
+)
 
 echo "Runtime archive created:"
 ls -lh "$OUT/runtime-arm64-v0.0.2.tar.xz" "$OUT/runtime-arm64-v0.0.2.tar.xz.sha256"
