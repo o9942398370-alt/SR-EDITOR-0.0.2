@@ -1,6 +1,8 @@
 name: ◯ 0.0.7
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   workflow_run:
     workflows: ["◯ 0.0.7 — staged diagnostics"]
@@ -228,7 +230,8 @@ jobs:
             dist/circle-0.0.7-unsigned.apk.sha256
           if-no-files-found: error
           retention-days: 30
-      - name: Sign APK with the existing PKCS12 certificate
+      - name: Normalize existing PKCS12 password encoding and import same key into JKS
+        id: signing-keystore
         shell: bash
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -245,18 +248,53 @@ jobs:
           APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
           test -x "$APKSIGNER"
           umask 077
-          KEYSTORE="$RUNNER_TEMP/sr-editor-signing.p12"
-          trap 'rm -f "$KEYSTORE"' EXIT
+          KEYSTORE="$RUNNER_TEMP/sr-editor-signing-original.p12"
+          NORMALIZED_KEYSTORE="$RUNNER_TEMP/sr-editor-signing-normalized.jks"
+          trap 'rm -f "$KEYSTORE" "$NORMALIZED_KEYSTORE"' EXIT
           printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
           test -s "$KEYSTORE"
-          "$APKSIGNER" sign \
-            --ks "$KEYSTORE" \
-            --ks-type PKCS12 \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass env:STORE_PASSWORD \
-            --key-pass env:KEY_PASSWORD \
-            --out dist/SR-EDITOR-0.0.7-signed.apk \
-            dist/circle-0.0.7-unsigned.apk
+
+          STORE_PASSWORD_NORMALIZED="$(python3 - <<'PY'
+          import os, unicodedata
+          value = unicodedata.normalize("NFKC", os.environ["STORE_PASSWORD"]).strip()
+          value = "".join(ch for ch in value if unicodedata.category(ch) != "Cf")
+          if not value.isascii():
+              raise SystemExit("Store password remains non-ASCII after Unicode normalization.")
+          print(value, end="")
+          PY
+          )"
+          KEY_PASSWORD_NORMALIZED="$(python3 - <<'PY'
+          import os, unicodedata
+          value = unicodedata.normalize("NFKC", os.environ["KEY_PASSWORD"]).strip()
+          value = "".join(ch for ch in value if unicodedata.category(ch) != "Cf")
+          if not value.isascii():
+              raise SystemExit("Key password remains non-ASCII after Unicode normalization.")
+          print(value, end="")
+          PY
+          )"
+
+          keytool -importkeystore -noprompt \
+            -srckeystore "$KEYSTORE" -srcstoretype PKCS12 \
+            -srcstorepass "$STORE_PASSWORD_NORMALIZED" \
+            -srcalias "$KEY_ALIAS" -srckeypass "$KEY_PASSWORD_NORMALIZED" \
+            -destkeystore "$NORMALIZED_KEYSTORE" -deststoretype JKS \
+            -deststorepass "$STORE_PASSWORD_NORMALIZED" \
+            -destalias "$KEY_ALIAS" -destkeypass "$KEY_PASSWORD_NORMALIZED"
+
+          keytool -list -keystore "$NORMALIZED_KEYSTORE" \
+            -storetype JKS -storepass "$STORE_PASSWORD_NORMALIZED" \
+            -alias "$KEY_ALIAS" >/dev/null
+
+          STORE_PASSWORD="$STORE_PASSWORD_NORMALIZED" KEY_PASSWORD="$KEY_PASSWORD_NORMALIZED" \
+            "$APKSIGNER" sign \
+              --ks "$NORMALIZED_KEYSTORE" \
+              --ks-type JKS \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:STORE_PASSWORD \
+              --key-pass env:KEY_PASSWORD \
+              --out dist/SR-EDITOR-0.0.7-signed.apk \
+              dist/circle-0.0.7-unsigned.apk
+
           "$APKSIGNER" verify --verbose --print-certs dist/SR-EDITOR-0.0.7-signed.apk | tee "$RUNNER_TEMP/signature-check.txt"
           ACTUAL_FINGERPRINT="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print toupper($2); exit}' "$RUNNER_TEMP/signature-check.txt")"
           EXPECTED_FINGERPRINT="AB56C5969B0B56E961C5C0F22D2FB40E481E16E3E2153A39A57DE0DCA438076E"
