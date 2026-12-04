@@ -228,6 +228,55 @@ jobs:
             dist/circle-0.0.7-unsigned.apk.sha256
           if-no-files-found: error
           retention-days: 30
+      - name: Sign APK with the existing PKCS12 certificate
+        shell: bash
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          : "${SIGNING_KEYSTORE_BASE64:?Missing SIGNING_KEYSTORE_BASE64 secret}"
+          : "${STORE_PASSWORD:?Missing SIGNING_STORE_PASSWORD secret}"
+          : "${KEY_PASSWORD:?Missing SIGNING_KEY_PASSWORD secret}"
+          : "${KEY_ALIAS:?Missing SIGNING_KEY_ALIAS secret}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$SDK_ROOT/build-tools/35.0.0/apksigner"
+          test -x "$APKSIGNER"
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/sr-editor-signing.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE" \
+            --ks-type PKCS12 \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out dist/SR-EDITOR-0.0.7-signed.apk \
+            dist/circle-0.0.7-unsigned.apk
+          "$APKSIGNER" verify --verbose --print-certs dist/SR-EDITOR-0.0.7-signed.apk | tee "$RUNNER_TEMP/signature-check.txt"
+          ACTUAL_FINGERPRINT="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print toupper($2); exit}' "$RUNNER_TEMP/signature-check.txt")"
+          EXPECTED_FINGERPRINT="AB56C5969B0B56E961C5C0F22D2FB40E481E16E3E2153A39A57DE0DCA438076E"
+          if [[ "$ACTUAL_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]]; then
+            echo "Signing certificate fingerprint does not match the expected certificate." >&2
+            exit 1
+          fi
+          sha256sum dist/SR-EDITOR-0.0.7-signed.apk > dist/SR-EDITOR-0.0.7-signed.apk.sha256
+          test -s dist/SR-EDITOR-0.0.7-signed.apk
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SR-EDITOR-0.0.7-SIGNED
+          path: |
+            dist/SR-EDITOR-0.0.7-signed.apk
+            dist/SR-EDITOR-0.0.7-signed.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Delete all previous workflow runs and their artifacts
         uses: actions/github-script@v7
         with:
