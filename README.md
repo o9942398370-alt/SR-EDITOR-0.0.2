@@ -1,33 +1,35 @@
-# ◯ 0.0.6
+# ◯ 0.0.7
 
 Android ARM64 Bedrock Dedicated Server manager.
 
 - App label: ◯
 - Package: dev.servers.app (kept stable for update compatibility)
-- Version: 0.0.6 (versionCode 5)
+- Version: 0.0.7 (versionCode 6)
 - Minimum Android: API 26; architecture: ARM64
 - Build output: unsigned APK, signed locally with the existing private PKCS12 key.
 - Runtime: Ubuntu ARM64, Box64, Android PRoot and its loader. Java server support and OpenJDK guest runtime are removed.
 
-The app manages Bedrock server folders, server properties, worlds, packs, logs and independent server consoles. New server configurations are created in the app-private home/servers folder. A configuration-only server can receive a complete Linux Bedrock server folder through its Attach server files action; server.properties is preserved and conflicting files are not overwritten. The app does not download a server binary.
+The app imports existing Bedrock Dedicated Server folders or ZIP archives. The in-app server-creation wizard and configuration-only server creation have been removed. The selected server's properties and worlds must already exist in its imported folder.
 
-The app automatically follows the Android device language. The interface includes English, Persian, Arabic, Simplified Chinese, Spanish, French, German, Russian, Portuguese, Hindi, Indonesian, Italian, Japanese, Korean, Turkish, Dutch and Urdu. Unlisted system languages fall back to English. Some detailed diagnostic and help text remains in English.
+The Files tab supports private app storage and folders explicitly granted through Android's Storage Access Framework. An optional direct-server-folder mode registers an existing folder in primary shared storage without copying its worlds or configuration. Android 11 or later and the optional “Manage all files” access are required. The server executable is cached privately because shared storage may not permit direct execution; the original server folder and world data remain in place. Direct mode currently requires a Bedrock executable named `bedrock_server`; use copy mode for custom `start.sh`-only folders, SD cards and other storage providers.
 
-The server console now provides a scrollable 1,000-line view, text selection, copy-all, live output, and direct stdin command submission. Output is displayed without synthetic timestamps. It is a Bedrock server console, not a full interactive PTY terminal emulator like Termux.
+The app follows the Android system language by default and lets the user override it manually. The interface supports English, Persian, Arabic, Simplified Chinese, Spanish, French, German, Russian, Portuguese, Hindi, Indonesian, Italian, Japanese, Korean, Turkish, Dutch and Urdu. Unlisted system languages fall back to English.
 
-First use works offline. The Bedrock runtime is included inside the APK, extracted once to private app storage and SHA-256 verified. No runtime is downloaded from GitHub or another public server.
+The file manager now treats renaming an item to its current name as a no-op, blocks name collisions, prevents renaming a running server folder and reports filesystem/provider failures rather than letting them crash the screen.
 
-The Files tab manages the app's private storage and folders that the user grants through Android's Storage Access Framework. Android does not allow this app to browse other apps' private /data/data folders without root; Android may also restrict some shared folders.
+Each server has its own independent process and console. The console provides live combined stdout/stderr output, line-based command input, scrollback, text selection, copy and a Clear action that truncates only that server's saved console log. It is a Bedrock console, not a full interactive PTY terminal emulator like Termux; terminal behavior therefore cannot be claimed to be exactly identical to Termux.
 
-GitHub Actions runs the staged runtime diagnostics first. The production APK build starts automatically after those diagnostics pass. A successful build does not replace a real device test of a Bedrock server executable.
+The Bedrock ARM64 runtime and Box64 are bundled inside the APK, extracted once to private app storage and SHA-256 verified. First use can install the bundled runtime offline. A successful CI build still does not replace a real device test with the user's Bedrock server files.
+
+Previous GitHub Actions history is retained. The staged diagnostics workflow runs project preflight, downloads, Android SDK/NDK, native PRoot, Box64 and runtime checks, assembles an unsigned APK and validates the package metadata. The production build runs after diagnostics succeed.
 
 ## Local signing
 
-Keep app-keystore.p12 and its passwords outside the GitHub repository. To update the installed 0.0.3 release, use the same private key:
+Keep `app-keystore.p12` and its passwords outside the GitHub repository. To update an existing installation, use the same private key:
 
     pkg install -y apksigner openjdk-21
-    bash scripts/sign-apk-termux.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/circle-0.0.6-unsigned.apk ~/.private/sr-editor/app-keystore.p12 ~/.private/sr-editor/keystore-details.txt
+    bash scripts/sign-apk-termux.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/circle-0.0.7-unsigned.apk ~/.private/sr-editor/app-keystore.p12 ~/.private/sr-editor/keystore-details.txt
 
-    bash scripts/verify-apk-signature.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/signed/circle-0.0.6-unsigned-signed.apk ~/.private/sr-editor/keystore-details.txt
+    bash scripts/verify-apk-signature.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/signed/circle-0.0.7-unsigned-signed.apk ~/.private/sr-editor/keystore-details.txt
 
-Install only after Android apksigner verify succeeds and the certificate SHA-256 fingerprint matches your private key details. Never upload the private keystore or passwords to GitHub.
+Install only after Android `apksigner verify` succeeds and the certificate SHA-256 fingerprint matches your private key details. Never upload the private keystore or passwords to GitHub.

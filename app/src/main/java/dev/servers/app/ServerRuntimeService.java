@@ -57,6 +57,19 @@ public final class ServerRuntimeService extends Service {
         }
     }
 
+    private static final class DirectLaunch {
+        final File cachedExecutable;
+        final File wrapper;
+        final String guestBinaryPath;
+        final boolean box64;
+        DirectLaunch(File cachedExecutable, File wrapper, String guestBinaryPath, boolean box64) {
+            this.cachedExecutable = cachedExecutable;
+            this.wrapper = wrapper;
+            this.guestBinaryPath = guestBinaryPath;
+            this.box64 = box64;
+        }
+    }
+
     public static void startServer(Context context, File directory) { send(context, ACTION_START, directory.getAbsolutePath(), null); }
     public static void stopServer(Context context, File directory) { send(context, ACTION_STOP, directory.getAbsolutePath(), null); }
     public static void sendCommand(Context context, File directory, String command) { send(context, ACTION_INPUT, directory.getAbsolutePath(), command); }
@@ -115,6 +128,7 @@ public final class ServerRuntimeService extends Service {
         try {
             acquireWakeLock();
             if (!serverFolder.isDirectory()) throw new java.io.IOException("The selected server folder no longer exists.");
+            boolean directFolder = new ServerRepository(this).isDirectServerFolder(serverFolder);
             File serverRoot = ServerRepository.findRunnableRoot(serverFolder, 6);
             if (serverRoot == null) throw new java.io.IOException(
                     "This server folder contains configuration only. Attach a complete Linux Bedrock server folder with bedrock_server or start.sh before starting.");
@@ -128,7 +142,9 @@ public final class ServerRuntimeService extends Service {
             File loader = new File(getApplicationInfo().nativeLibraryDir, "libproot-loader.so");
             if (!proot.isFile() || !loader.isFile()) throw new java.io.IOException("The APK is missing its bundled Android PRoot runtime. Rebuild it from the GitHub Actions workflow.");
 
-            String guestCommand = makeGuestCommand(serverRoot);
+            String instance = safeLogKey(serverFolder);
+            DirectLaunch directLaunch = directFolder ? prepareDirectLaunch(rootfs, serverRoot, instance) : null;
+            String guestCommand = makeGuestCommand(serverRoot, directLaunch);
             List<String> args = new ArrayList<>();
             args.add(proot.getAbsolutePath());
             args.addAll(Arrays.asList("--kill-on-exit", "--link2symlink", "--sysvipc", "-L", "-0"));
@@ -138,6 +154,14 @@ public final class ServerRuntimeService extends Service {
             args.add("--bind=/proc");
             args.add("--bind=/sys");
             args.add("--bind=" + serverRoot.getCanonicalPath() + ":/servers/current");
+            if (directLaunch != null) {
+                if (directLaunch.box64) {
+                    args.add("--bind=" + directLaunch.cachedExecutable.getCanonicalPath() + ":" + directLaunch.guestBinaryPath);
+                    args.add("--bind=" + directLaunch.wrapper.getCanonicalPath() + ":/servers/current/bedrock_server");
+                } else {
+                    args.add("--bind=" + directLaunch.cachedExecutable.getCanonicalPath() + ":/servers/current/bedrock_server");
+                }
+            }
             args.add("/usr/bin/env");
             args.add("-i");
             args.add("HOME=/root");
@@ -154,7 +178,6 @@ public final class ServerRuntimeService extends Service {
             args.add("-lc");
             args.add(guestCommand);
 
-            String instance = safeLogKey(serverFolder);
             File tmp = new File(getCacheDir(), "proot/" + instance);
             File l2s = new File(new File(new File(getDataDir(), "home"), "run"), instance + "/.l2s");
             if (!tmp.isDirectory() && !tmp.mkdirs()) throw new java.io.IOException("Could not create PRoot temporary folder");
@@ -244,14 +267,18 @@ public final class ServerRuntimeService extends Service {
         } catch (Exception ignored) { }
     }
 
-    private String makeGuestCommand(File serverRoot) throws java.io.IOException {
+    private String makeGuestCommand(File serverRoot, DirectLaunch directLaunch) throws java.io.IOException {
         File bedrock = new File(serverRoot, "bedrock_server");
-        if (bedrock.isFile()) prepareBedrockExecutable(serverRoot, bedrock);
-        prepareShellScripts(serverRoot, 4);
         File start = new File(serverRoot, "start.sh");
-        // If a build includes start.sh, it can use ./bedrock_server normally;
-        // an x86_64 binary is transparently routed through the Box64 wrapper.
+        if (directLaunch == null) {
+            if (bedrock.isFile()) prepareBedrockExecutable(serverRoot, bedrock);
+            prepareShellScripts(serverRoot, 4);
+        }
         if (start.isFile()) return "exec /bin/bash ./start.sh";
+        if (directLaunch != null) {
+            if (directLaunch.box64) return "exec /usr/local/bin/box64 " + shellQuote(directLaunch.guestBinaryPath);
+            return "exec ./bedrock_server";
+        }
         if (bedrock.isFile()) {
             String marker = readPrefix(bedrock);
             if (marker.contains("◯ BOX64 WRAPPER")) return "exec ./bedrock_server";
@@ -260,7 +287,58 @@ public final class ServerRuntimeService extends Service {
             if (machine == 183) return "exec ./bedrock_server";
             throw new java.io.IOException("bedrock_server is not an x86_64 or ARM64 Linux ELF binary (ELF machine " + machine + ")");
         }
-        throw new java.io.IOException("No Bedrock executable or start.sh was found in this server folder.");    }
+        throw new java.io.IOException("No Bedrock executable or start.sh was found in this server folder.");
+    }
+
+    private DirectLaunch prepareDirectLaunch(File rootfs, File serverRoot, String instance)
+            throws java.io.IOException {
+        File source = new File(serverRoot, "bedrock_server");
+        if (!source.isFile()) throw new java.io.IOException("Direct mode needs a bedrock_server executable in the selected server folder.");
+        int machine = readElfMachine(source);
+        if (machine != 62 && machine != 183) throw new java.io.IOException("Direct mode supports x86_64 Box64 or ARM64 Bedrock executables only.");
+        File cacheDir = new File(getFilesDir(), "direct-server-bin/" + instance);
+        if (!cacheDir.isDirectory() && !cacheDir.mkdirs()) throw new java.io.IOException("Could not create the private executable cache for this direct server.");
+        String cachedName = machine == 62 ? "bedrock_server.x86_64" : "bedrock_server.arm64";
+        File cached = copyDirectExecutable(source, new File(cacheDir, cachedName), machine == 183);
+        if (machine == 183) return new DirectLaunch(cached, null, null, false);
+        String guestBinaryPath = "/opt/sr-editor/" + instance + "/bedrock_server.x86_64";
+        File guestDirectory = new File(rootfs, "opt/sr-editor/" + instance);
+        if (!guestDirectory.isDirectory() && !guestDirectory.mkdirs()) throw new java.io.IOException("Could not create the PRoot executable mount folder.");
+        File guestPlaceholder = new File(guestDirectory, "bedrock_server.x86_64");
+        if (!guestPlaceholder.isFile() && !guestPlaceholder.createNewFile()) throw new java.io.IOException("Could not prepare the PRoot executable mount point.");
+        File wrapper = new File(cacheDir, "bedrock_server-wrapper.sh");
+        String wrapperText = "#!/bin/sh\n# SR-EDITOR direct-folder launcher\nexec /usr/local/bin/box64 "
+                + shellQuote(guestBinaryPath) + " \"$@\"\n";
+        try (FileOutputStream output = new FileOutputStream(wrapper, false)) {
+            output.write(wrapperText.getBytes(StandardCharsets.UTF_8));
+            output.getFD().sync();
+        }
+        if (!wrapper.setExecutable(true, false)) throw new java.io.IOException("Could not make the private Box64 launcher executable.");
+        return new DirectLaunch(cached, wrapper, guestBinaryPath, true);
+    }
+
+    private File copyDirectExecutable(File source, File target, boolean executable) throws java.io.IOException {
+        if (!source.isFile() || source.length() <= 0) throw new java.io.IOException("The Bedrock executable is empty or missing.");
+        boolean copy = !target.isFile() || target.length() != source.length() || target.lastModified() != source.lastModified();
+        if (copy) {
+            File temporary = new File(target.getParentFile(), target.getName() + ".tmp");
+            try (FileInputStream input = new FileInputStream(source); FileOutputStream output = new FileOutputStream(temporary, false)) {
+                byte[] buffer = new byte[128 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                output.getFD().sync();
+            }
+            try {
+                java.nio.file.Files.move(temporary.toPath(), target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                java.nio.file.Files.move(temporary.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            target.setLastModified(source.lastModified());
+        }
+        if (executable && !target.setExecutable(true, false)) throw new java.io.IOException("Could not mark the cached ARM64 Bedrock executable as executable.");
+        return target;
+    }
 
     private static void prepareBedrockExecutable(File serverRoot, File bedrock) throws java.io.IOException {
         String firstLine = readPrefix(bedrock);
@@ -511,6 +589,19 @@ public final class ServerRuntimeService extends Service {
     private java.util.Set<String> getPersistedServers() {
         return new java.util.HashSet<>(getSharedPreferences("sr_editor_runtime", MODE_PRIVATE)
                 .getStringSet("active_servers", java.util.Collections.emptySet()));
+    }
+
+    public static boolean clearConsoleLog(Context context, File serverFolder) {
+        if (context == null || serverFolder == null) return false;
+        File logs = new File(new File(context.getDataDir(), "home"), "logs");
+        File log = new File(logs, ServerRepository.logKey(serverFolder) + ".log");
+        try {
+            if (!logs.isDirectory() && !logs.mkdirs()) return false;
+            synchronized (log.getAbsolutePath().intern()) {
+                try (FileOutputStream output = new FileOutputStream(log, false)) { output.getFD().sync(); }
+            }
+            return true;
+        } catch (Exception error) { return false; }
     }
 
     private void appendLog(File serverFolder, String line) {

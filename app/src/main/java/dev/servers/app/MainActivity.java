@@ -9,7 +9,10 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.provider.Settings;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -112,6 +115,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        applyLanguageDirection();
         render();
         refreshVisibleLogs();
         handler.removeCallbacks(logRefresh);
@@ -190,6 +194,10 @@ public final class MainActivity extends Activity {
     }
 
     private String getDeviceLanguage() {
+        if (preferences != null) {
+            String selected = preferences.getString("language", "");
+            if (AppLocalizer.isSupported(selected)) return selected.toLowerCase(Locale.ROOT);
+        }
         String language = getPhoneLocale().getLanguage().toLowerCase(Locale.ROOT);
         return AppLocalizer.isSupported(language) ? language : "en";
     }
@@ -208,6 +216,31 @@ public final class MainActivity extends Activity {
         String name = locale.getDisplayLanguage(locale);
         if (name == null || name.trim().isEmpty()) name = locale.getLanguage();
         return name + " (" + locale.getLanguage().toUpperCase(Locale.ROOT) + ")";
+    }
+
+    private String getAppLanguageLabel() {
+        String code = getDeviceLanguage();
+        Locale locale = new Locale(code);
+        String name = locale.getDisplayLanguage(locale);
+        if (name == null || name.trim().isEmpty()) name = code;
+        return name + " (" + code.toUpperCase(Locale.ROOT) + ")";
+    }
+
+    private void showLanguagePicker() {
+        String[] codes = AppLocalizer.supportedLanguages();
+        String[] labels = new String[codes.length + 1];
+        labels[0] = tr("Use system language") + " · " + getPhoneLanguageLabel();
+        for (int i = 0; i < codes.length; i++) {
+            Locale locale = new Locale(codes[i]);
+            String nativeName = locale.getDisplayLanguage(locale);
+            labels[i + 1] = (nativeName == null || nativeName.trim().isEmpty() ? codes[i] : nativeName)
+                    + " (" + codes[i].toUpperCase(Locale.ROOT) + ")";
+        }
+        new AlertDialog.Builder(this).setTitle(tr("Language"))
+                .setItems(labels, (dialog, selected) -> {
+                    if (selected == 0) setLanguage(null);
+                    else setLanguage(codes[selected - 1]);
+                }).show();
     }
 
     private String tr(String value) {
@@ -229,6 +262,13 @@ public final class MainActivity extends Activity {
         if (value.startsWith("Pack install failed: ")) return "نصب بسته ناموفق بود: " + value.substring("Pack install failed: ".length());
         switch (value) {
             case "Language": return "زبان";
+            case "Use system language": return "استفاده از زبان سیستم";
+            case "App language": return "زبان برنامه";
+            case "Choose app language": return "انتخاب زبان برنامه";
+            case "Use the original server folder directly (no full folder copy)": return "استفاده مستقیم از پوشه اصلی سرور (بدون کپی کامل پوشه)";
+            case "Original folder · direct": return "پوشه اصلی · مستقیم";
+            case "Clear": return "پاک کردن";
+            case "Console cleared.": return "کنسول پاک شد.";
             case "The app automatically follows your phone's language. Unsupported languages use English.": return "برنامه به‌صورت خودکار از زبان گوشی استفاده می‌کند. اگر زبان گوشی پشتیبانی نشود، انگلیسی نمایش داده می‌شود.";
             case "Current phone language": return "زبان فعلی گوشی";
             case "Supported languages: 17": return "۱۷ زبان پشتیبانی می‌شود";
@@ -387,7 +427,10 @@ public final class MainActivity extends Activity {
     }
 
     private void setLanguage(String language) {
-        preferences.edit().putString("language", language).apply();
+        SharedPreferences.Editor editor = preferences.edit();
+        if (language == null || language.trim().isEmpty()) editor.remove("language");
+        else editor.putString("language", language.toLowerCase(Locale.ROOT));
+        editor.apply();
         applyLanguageDirection();
         render();
     }
@@ -413,9 +456,7 @@ public final class MainActivity extends Activity {
         section("Servers");
         body("Independent Bedrock server processes, live console output and a separate auto-restart switch for each server.");
         addGap(8);
-        addButton("Create server", true, v -> showCreateServerChoice());
-        addGap(6);
-        addButton("Import Bedrock server folder", false, v -> pickServerFolder());
+        addButton("Import Bedrock server folder", true, v -> pickServerFolder());
         addGap(12);
         List<File> servers = repository.scanServers();
         if (servers.isEmpty()) {
@@ -441,14 +482,18 @@ public final class MainActivity extends Activity {
         autoRestart.setContentDescription(tr("Automatically restart this server after an unexpected shutdown"));
         String restartKey = ServerRepository.autoRestartPreferenceKey(server);
         autoRestart.setChecked(preferences.getBoolean(restartKey, false));
-        autoRestart.setOnCheckedChangeListener((control, checked) ->
-                preferences.edit().putBoolean(restartKey, checked).apply());
+        applyToggleStatusBorder(autoRestart);
+        autoRestart.setOnCheckedChangeListener((control, checked) -> {
+            preferences.edit().putBoolean(restartKey, checked).apply();
+            applyToggleStatusBorder(autoRestart);
+        });
         heading.addView(autoRestart);
         boolean running = isMarkedRunning(server);
         TextView stateChip = chip(running ? "Running" : "Stopped", running ? GREEN : BORDER);
         stateChip.setTag("status:" + server.getAbsolutePath());
         heading.addView(stateChip);
         currentParent().addView(heading);
+        if (repository.isDirectServerFolder(server)) addText("Original folder · direct", 11, MUTED, false);
 
         File runnableRoot = ServerRepository.findRunnableRoot(server, 6);
         String launchIssue = runnableRoot == null ? null : ServerRepository.getLaunchIssue(runnableRoot);
@@ -554,6 +599,9 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
         terminalScroll.post(() -> terminalScroll.fullScroll(View.FOCUS_DOWN));
 
+        LinearLayout consoleTools = new LinearLayout(this);
+        consoleTools.setOrientation(LinearLayout.HORIZONTAL);
+        consoleTools.setGravity(Gravity.CENTER_VERTICAL);
         Button copyOutput = button("Copy output", false, false, v -> {
             android.content.ClipboardManager clipboard =
                     (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -562,8 +610,17 @@ public final class MainActivity extends Activity {
                 toast("Console output copied.");
             }
         });
-        consolePanel.addView(copyOutput, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+        Button clearOutput = button("Clear", false, false, v -> {
+            if (ServerRuntimeService.clearConsoleLog(this, server)) {
+                log.setText(tr("Console cleared."));
+                terminalScroll.post(() -> terminalScroll.fullScroll(View.FOCUS_DOWN));
+            } else toast("Could not clear this server console.");
+        });
+        LinearLayout.LayoutParams toolLeft = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        toolLeft.setMargins(0, 0, dp(5), 0);
+        consoleTools.addView(copyOutput, toolLeft);
+        consoleTools.addView(clearOutput, new LinearLayout.LayoutParams(0, dp(36), 1f));
+        consolePanel.addView(consoleTools);
 
         LinearLayout terminal = new LinearLayout(this);
         terminal.setOrientation(LinearLayout.HORIZONTAL);
@@ -599,16 +656,7 @@ public final class MainActivity extends Activity {
         hideKeyboard(input);
     }
 
-        private void showCreateServerChoice() {
-        new AlertDialog.Builder(this).setTitle(tr("Create Bedrock server"))
-                .setItems(localizedArray(new String[]{"Automatic · safe defaults and free ports", "Professional · custom settings"}),
-                        (dialog, choice) -> {
-                            if (choice == 0) showAutomaticServerDialog();
-                            else showProfessionalServerDialog();
-                        }).show();
-    }
-
-    private EditText formInput(String hint, String value, boolean numeric) {
+        private EditText formInput(String hint, String value, boolean numeric) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setTextColor(WHITE);
@@ -620,134 +668,6 @@ public final class MainActivity extends Activity {
         input.setBackground(round(0xff080808, BORDER, 8));
         if (numeric) input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         return input;
-    }
-
-    private void addFormField(LinearLayout form, String label, View field) {
-        TextView title = text(label, 12, MUTED, true);
-        title.setPadding(0, dp(7), 0, dp(3));
-        form.addView(title);
-        form.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-    }
-
-    private Spinner formSpinner(String[] values, int selected) {
-        Spinner spinner = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, values) {
-            @Override public View getView(int position, View convertView, ViewGroup parent) {
-                View view = super.getView(position, convertView, parent);
-                if (view instanceof TextView) ((TextView) view).setText(tr(getItem(position)));
-                return view;
-            }
-
-            @Override public View getDropDownView(int position, View convertView, ViewGroup parent) {
-                View view = super.getDropDownView(position, convertView, parent);
-                if (view instanceof TextView) ((TextView) view).setText(tr(getItem(position)));
-                return view;
-            }
-        };
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        spinner.setSelection(selected);
-        return spinner;
-    }
-
-    private CheckBox formCheck(String label, boolean checked) {
-        CheckBox box = new CheckBox(this);
-        box.setText(tr(label));
-        box.setTextColor(WHITE);
-        box.setTextSize(13);
-        box.setChecked(checked);
-        return box;
-    }
-
-    private void saveCreatedServer(String name, int port, int portV6, int maxPlayers, String levelName,
-                                   String mode, String difficulty, boolean cheats, boolean online,
-                                   int viewDistance, int tickDistance, String permission, boolean texturePack) {
-        try {
-            File created = repository.createServer(name, port, portV6, maxPlayers, levelName,
-                    mode, difficulty, cheats, online, viewDistance, tickDistance, permission, texturePack);
-            toast("Server configuration created in private storage: " + created.getName());
-            selectedTab = 0;
-            privateFileDirectory = repository.home();
-            render();
-        } catch (Exception error) {
-            new AlertDialog.Builder(this).setTitle(tr("Could not create server"))
-                    .setMessage(error.getMessage()).setPositiveButton(tr("OK"), null).show();
-        }
-    }
-
-    private void showAutomaticServerDialog() {
-        EditText name = formInput("Server name", "Bedrock Server", false);
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.addView(text("Uses an unused IPv4/IPv6 port pair and secure private app storage.", 12, MUTED, false));
-        addFormField(form, "Server name", name);
-        new AlertDialog.Builder(this).setTitle(tr("Automatic server setup")).setView(form)
-                .setNegativeButton(tr("Cancel"), null)
-                .setPositiveButton(tr("Create"), (dialog, which) -> {
-                    try {
-                        int[] ports = repository.nextAvailablePortPair();
-                        saveCreatedServer(name.getText().toString().trim(), ports[0], ports[1],
-                                10, "world", "survival", "normal", false, true,
-                                12, 4, "member", false);
-                    } catch (Exception error) { toast("Port selection failed: " + error.getMessage()); }
-                }).show();
-    }
-
-    private void showProfessionalServerDialog() {
-        try {
-            int[] free = repository.nextAvailablePortPair();
-            LinearLayout form = new LinearLayout(this);
-            form.setOrientation(LinearLayout.VERTICAL);
-            form.setPadding(dp(12), dp(4), dp(12), dp(8));
-            EditText name = formInput("Server name", "Bedrock Server", false);
-            EditText port = formInput("IPv4 UDP port", String.valueOf(free[0]), true);
-            EditText portV6 = formInput("IPv6 UDP port", String.valueOf(free[1]), true);
-            EditText maxPlayers = formInput("Max players", "10", true);
-            EditText levelName = formInput("World folder name", "world", false);
-            EditText viewDistance = formInput("View distance (5–32)", "12", true);
-            EditText tickDistance = formInput("Tick distance (4–12)", "4", true);
-            Spinner mode = formSpinner(new String[]{"survival", "creative", "adventure"}, 0);
-            Spinner difficulty = formSpinner(new String[]{"peaceful", "easy", "normal", "hard"}, 2);
-            Spinner permission = formSpinner(new String[]{"visitor", "member", "operator"}, 1);
-            addFormField(form, "Server name", name);
-            addFormField(form, "IPv4 port", port);
-            addFormField(form, "IPv6 port", portV6);
-            addFormField(form, "Max players", maxPlayers);
-            addFormField(form, "World name", levelName);
-            addFormField(form, "Game mode", mode);
-            addFormField(form, "Difficulty", difficulty);
-            addFormField(form, "Default player permission", permission);
-            addFormField(form, "View distance", viewDistance);
-            addFormField(form, "Tick distance", tickDistance);
-            CheckBox cheats = formCheck("Allow cheats", false);
-            CheckBox online = formCheck("Online authentication", true);
-            CheckBox texture = formCheck("Require resource pack", false);
-            form.addView(cheats); form.addView(online); form.addView(texture);
-            ScrollView scroller = new ScrollView(this);
-            scroller.addView(form);
-            new AlertDialog.Builder(this).setTitle(tr("Professional Bedrock settings")).setView(scroller)
-                    .setNegativeButton(tr("Cancel"), null)
-                    .setPositiveButton(tr("Create"), (dialog, which) -> {
-                        try {
-                            saveCreatedServer(name.getText().toString().trim(),
-                                    Integer.parseInt(port.getText().toString().trim()),
-                                    Integer.parseInt(portV6.getText().toString().trim()),
-                                    Integer.parseInt(maxPlayers.getText().toString().trim()),
-                                    levelName.getText().toString().trim(),
-                                    String.valueOf(mode.getSelectedItem()),
-                                    String.valueOf(difficulty.getSelectedItem()),
-                                    cheats.isChecked(), online.isChecked(),
-                                    Integer.parseInt(viewDistance.getText().toString().trim()),
-                                    Integer.parseInt(tickDistance.getText().toString().trim()),
-                                    String.valueOf(permission.getSelectedItem()), texture.isChecked());
-                        } catch (Exception error) {
-                            new AlertDialog.Builder(this).setTitle(tr("Invalid server settings"))
-                                    .setMessage(error.getMessage()).setPositiveButton(tr("OK"), null).show();
-                        }
-                    }).show();
-        } catch (Exception error) {
-            toast("Could not find free ports: " + error.getMessage());
-        }
     }
 
     private void renderBuilds() {
@@ -937,9 +857,22 @@ public final class MainActivity extends Activity {
         EditText name = formInput("New name", item.getName(), false);
         new AlertDialog.Builder(this).setTitle(tr("Rename")).setView(name)
                 .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Save"), (d, w) -> {
-                    String safe = ServerRepository.safeName(name.getText().toString(), item.getName());
-                    File target = new File(item.getParentFile(), safe);
-                    if (target.exists() || !item.renameTo(target)) toast("Could not rename this item.");
+                    String entered = name.getText() == null ? "" : name.getText().toString().trim();
+                    if (entered.isEmpty()) { toast("Enter a valid name."); return; }
+                    String safe = ServerRepository.safeName(entered, item.getName());
+                    if (safe.equals(item.getName())) return;
+                    if (isMarkedRunning(item)) { toast("Stop this server before renaming its folder."); return; }
+                    File parent = item.getParentFile();
+                    if (parent == null) { toast("Could not rename this item."); return; }
+                    File target = new File(parent, safe);
+                    try {
+                        if (target.exists()) throw new IOException("An item with that name already exists.");
+                        java.nio.file.Files.move(item.toPath(), target.toPath());
+                        if (privateFileDirectory.equals(item)) privateFileDirectory = target;
+                    } catch (Exception error) {
+                        String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+                        toast("Could not rename this item: " + detail);
+                    }
                     render();
                 }).show();
     }
@@ -956,8 +889,16 @@ public final class MainActivity extends Activity {
                 EditText name = formInput("New name", item.getName(), false);
                 new AlertDialog.Builder(this).setTitle(tr("Rename phone item")).setView(name)
                         .setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Save"), (x, y) -> {
-                            if (!item.renameTo(ServerRepository.safeName(name.getText().toString(), item.getName())))
-                                toast("The storage provider refused the rename.");
+                            String entered = name.getText() == null ? "" : name.getText().toString().trim();
+                            if (entered.isEmpty()) { toast("Enter a valid name."); return; }
+                            String safe = ServerRepository.safeName(entered, item.getName());
+                            if (safe.equals(item.getName())) return;
+                            try {
+                                if (!item.renameTo(safe)) toast("The storage provider refused the rename.");
+                            } catch (Exception error) {
+                                String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+                                toast("The storage provider refused the rename: " + detail);
+                            }
                             render();
                         }).show();
             } else new AlertDialog.Builder(this).setTitle(tr("Delete phone item?"))
@@ -997,9 +938,31 @@ public final class MainActivity extends Activity {
         section("Settings");
         cardStart();
         addText("Language", 14, MUTED, true);
-        addText("The app automatically follows your phone's language. Unsupported languages use English.", 12, MUTED, false);
-        addText(tr("Current phone language") + ": " + getPhoneLanguageLabel(), 13, WHITE, true);
+        addText("The app follows the device language by default. You can choose a different language here.", 12, MUTED, false);
+        addText(tr("Current phone language") + ": " + getPhoneLanguageLabel(), 12, MUTED, false);
+        addText(tr("App language") + ": " + getAppLanguageLabel(), 13, WHITE, true);
+        addButton("Choose app language", false, v -> showLanguagePicker());
         addText("Supported languages: 17", 12, MUTED, false);
+        cardEnd();
+
+        addGap(8);
+        cardStart();
+        addText("Server storage", 14, MUTED, true);
+        Switch directFolders = toggle("Use the original server folder directly (no full folder copy)", "direct_server_folders", false);
+        directFolders.setOnCheckedChangeListener((control, checked) -> {
+            preferences.edit().putBoolean("direct_server_folders", checked).apply();
+            applyToggleStatusBorder(directFolders);
+            if (checked) {
+                if (Build.VERSION.SDK_INT < 30) {
+                    directFolders.setChecked(false);
+                    toast("Direct folders require Android 11 or newer. Copy mode remains available.");
+                    return;
+                }
+                requestAllFilesAccess();
+            }
+        });
+        currentParent().addView(directFolders);
+        addText("Direct mode uses the selected folder in shared storage. Android requires the optional “Manage all files” access. The original worlds and settings stay in place; only the server executable is cached privately when Android storage prevents direct execution.", 11, MUTED, false);
         cardEnd();
 
         addGap(8);
@@ -1063,10 +1026,30 @@ public final class MainActivity extends Activity {
         control.setText(tr(label));
         control.setTextColor(WHITE);
         control.setTextSize(13);
-        control.setPadding(0, dp(8), 0, dp(8));
+        control.setPadding(dp(8), dp(6), dp(8), dp(6));
         control.setChecked(preferences.getBoolean(key, fallback));
-        control.setOnCheckedChangeListener((button, checked) -> preferences.edit().putBoolean(key, checked).apply());
+        applyToggleStatusBorder(control);
+        control.setOnCheckedChangeListener((button, checked) -> {
+            preferences.edit().putBoolean(key, checked).apply();
+            applyToggleStatusBorder(control);
+        });
         return control;
+    }
+
+    private void applyToggleStatusBorder(Switch control) {
+        int stroke = control.isChecked() ? GREEN : 0xffc62828;
+        control.setBackground(round(0xff111111, stroke, 9));
+    }
+
+    private void requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()) return;
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Exception unavailable) {
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+            catch (Exception error) { toast("Android could not open the all-files access settings."); }
+        }
     }
 
     private void chooseServerForPack(File pack) {
@@ -1086,30 +1069,80 @@ public final class MainActivity extends Activity {
     }
 
     private void confirmRemove(File server) {
-        if (isMarkedRunning(server)) {
-            toast("Stop this server before removing it.");
-            return;
-        }
-        new AlertDialog.Builder(this).setTitle(tr("Remove server?"))
-                .setMessage(tr("This deletes the app's imported copy of " + server.getName() + ". It does not delete any original folder you imported from."))
+        if (isMarkedRunning(server)) { toast("Stop this server before removing it."); return; }
+        boolean direct = repository.isDirectServerFolder(server);
+        String message = direct
+                ? "This only removes the app's reference to " + server.getName() + ". The original folder and its files will be kept."
+                : "This deletes the app's imported copy of " + server.getName() + ". It does not delete any original folder you imported from.";
+        new AlertDialog.Builder(this).setTitle(tr("Remove server?")).setMessage(tr(message))
                 .setNegativeButton(tr("Cancel"), null)
                 .setPositiveButton(tr("Remove"), (dialog, which) -> {
-                    if (isMarkedRunning(server)) {
-                        toast("Stop this server before removing it.");
-                        return;
-                    }
+                    if (isMarkedRunning(server)) { toast("Stop this server before removing it."); return; }
                     io.execute(() -> {
-                        ServerRepository.deleteRecursively(server);
-                        runOnUiThread(() -> { toast("Server removed"); render(); });
+                        try {
+                            if (direct) repository.unregisterDirectServerFolder(server);
+                            else ServerRepository.deleteRecursively(server);
+                            runOnUiThread(() -> {
+                                toast(direct ? "Server reference removed. Original folder was kept." : "Server removed");
+                                render();
+                            });
+                        } catch (Exception error) {
+                            runOnUiThread(() -> toast("Could not remove server: " + error.getMessage()));
+                        }
                     });
                 }).show();
     }
 
     private void pickServerFolder() {
         attachTargetServerFolder = null;
+        if (preferences.getBoolean("direct_server_folders", false)) {
+            if (Build.VERSION.SDK_INT < 30) {
+                toast("Direct folders require Android 11 or newer. Turn off direct mode to copy the folder.");
+                return;
+            }
+            if (!Environment.isExternalStorageManager()) {
+                toast("Grant “Manage all files” access, then choose the server folder again.");
+                requestAllFilesAccess();
+                return;
+            }
+        }
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(intent, PICK_SERVER_FOLDER);
+    }
+
+    private File resolveDirectServerFolder(Uri uri) throws IOException {
+        if (Build.VERSION.SDK_INT < 30 || !Environment.isExternalStorageManager()) {
+            throw new IOException("Android all-files access is required for direct server folders.");
+        }
+        if (uri == null || !"com.android.externalstorage.documents".equals(uri.getAuthority())) {
+            throw new IOException("Direct mode currently supports folders from Android primary shared storage. Turn it off to import other storage providers.");
+        }
+        String documentId;
+        try { documentId = DocumentsContract.getTreeDocumentId(uri); }
+        catch (Exception error) { throw new IOException("Android could not resolve the selected folder.", error); }
+        int separator = documentId == null ? -1 : documentId.indexOf(':');
+        if (separator <= 0 || !"primary".equalsIgnoreCase(documentId.substring(0, separator))) {
+            throw new IOException("Direct mode supports primary shared storage only. Use copy mode for SD cards or other volumes.");
+        }
+        String relative = documentId.substring(separator + 1);
+        if (relative.trim().isEmpty()) throw new IOException("Choose a server folder, not the storage root.");
+        String[] parts = relative.split("/");
+        if (parts.length > 1 && "Android".equalsIgnoreCase(parts[0])
+                && ("data".equalsIgnoreCase(parts[1]) || "obb".equalsIgnoreCase(parts[1]))) {
+            throw new IOException("Android restricts direct access to Android/data and Android/obb. Choose another folder or use copy mode.");
+        }
+        File base = Environment.getExternalStorageDirectory().getCanonicalFile();
+        File selected = new File(base, relative).getCanonicalFile();
+        if (!selected.getPath().startsWith(base.getPath() + File.separator) || !selected.isDirectory()) {
+            throw new IOException("The selected shared-storage folder is missing or not accessible.");
+        }
+        File root = ServerRepository.findRunnableRoot(selected, 6);
+        if (root == null || !new File(root, "bedrock_server").isFile()) {
+            throw new IOException("Direct mode requires a folder containing bedrock_server. Use copy mode for custom start.sh-only folders.");
+        }
+        return selected;
     }
 
     private void pickServerFolder(File targetServerFolder) {
@@ -1155,7 +1188,9 @@ public final class MainActivity extends Activity {
             try {
                 File imported;
                 if (requestCode == PICK_SERVER_FOLDER) {
-                    imported = repository.importServerFolder(uri);
+                    imported = preferences.getBoolean("direct_server_folders", false)
+                            ? repository.registerDirectServerFolder(resolveDirectServerFolder(uri))
+                            : repository.importServerFolder(uri);
                 } else if (requestCode == PICK_SERVER_ATTACH) {
                     if (attachTargetServerFolder == null) throw new IOException("The target server configuration is no longer available.");
                     imported = repository.attachServerFiles(uri, attachTargetServerFolder);
@@ -1176,6 +1211,8 @@ public final class MainActivity extends Activity {
                     if (requestCode == PICK_SERVER_ATTACH) {
                         attachTargetServerFolder = null;
                         Toast.makeText(this, tr("Server files attached."), Toast.LENGTH_LONG).show();
+                    } else if (requestCode == PICK_SERVER_FOLDER && repository.isDirectServerFolder(result)) {
+                        Toast.makeText(this, "Registered original folder without copying: " + result.getName(), Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(this, "Imported " + result.getName(), Toast.LENGTH_SHORT).show();
                     }

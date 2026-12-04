@@ -11,13 +11,16 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.Properties;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -32,6 +35,7 @@ public final class ServerRepository {
     private final File buildsDir;
     private final File packsDir;
     private final File logsDir;
+    private final File directServersIndex;
 
     public ServerRepository(Context context) throws IOException {
         this.context = context.getApplicationContext();
@@ -40,6 +44,7 @@ public final class ServerRepository {
         this.buildsDir = new File(home, "builds");
         this.packsDir = new File(home, "packs");
         this.logsDir = new File(home, "logs");
+        this.directServersIndex = new File(context.getNoBackupFilesDir(), "direct-server-folders.txt");
         ensureDirectory(home);
         ensureDirectory(serversDir);
         ensureDirectory(buildsDir);
@@ -55,14 +60,90 @@ public final class ServerRepository {
     public File rootfsDirectory() { return new File(home, "rootfs"); }
 
     public List<File> scanServers() {
-        File[] children = serversDir.listFiles(File::isDirectory);
-        if (children == null) return Collections.emptyList();
         List<File> result = new ArrayList<>();
-        for (File child : children) {
-            if (findRunnableRoot(child, 5) != null || new File(child, "server.properties").isFile()) result.add(child);
+        Set<String> seen = new HashSet<>();
+        File[] children = serversDir.listFiles(File::isDirectory);
+        if (children != null) for (File child : children) {
+            if (findRunnableRoot(child, 5) != null || new File(child, "server.properties").isFile()) {
+                try { if (seen.add(child.getCanonicalPath())) result.add(child); }
+                catch (IOException ignored) { }
+            }
+        }
+        for (String path : readDirectServerFolderPaths()) {
+            File direct = new File(path);
+            if (!direct.isDirectory()) continue;
+            try {
+                String canonical = direct.getCanonicalPath();
+                if (seen.add(canonical) && (findRunnableRoot(direct, 6) != null || new File(direct, "server.properties").isFile())) result.add(direct);
+            } catch (IOException ignored) { }
         }
         result.sort(Comparator.comparing(f -> f.getName().toLowerCase(Locale.ROOT)));
         return result;
+    }
+
+    public synchronized File registerDirectServerFolder(File folder) throws IOException {
+        if (folder == null || !folder.isDirectory()) throw new IOException("The selected original server folder is missing.");
+        File canonical = folder.getCanonicalFile();
+        File serverRoot = findRunnableRoot(canonical, 6);
+        if (serverRoot == null || !new File(serverRoot, "bedrock_server").isFile()) throw new IOException("Direct mode requires a folder containing bedrock_server.");
+        String issue = getLaunchIssue(serverRoot);
+        if (issue != null) throw new IOException(issue);
+        List<String> paths = readDirectServerFolderPaths();
+        if (!paths.contains(canonical.getPath())) { paths.add(canonical.getPath()); writeDirectServerFolderPaths(paths); }
+        return canonical;
+    }
+
+    public synchronized boolean isDirectServerFolder(File folder) {
+        if (folder == null) return false;
+        try {
+            String canonical = folder.getCanonicalPath();
+            for (String path : readDirectServerFolderPaths()) if (canonical.equals(new File(path).getCanonicalPath())) return true;
+        } catch (IOException ignored) { }
+        return false;
+    }
+
+    public synchronized void unregisterDirectServerFolder(File folder) throws IOException {
+        if (folder == null) return;
+        String canonical = folder.getCanonicalPath();
+        List<String> paths = readDirectServerFolderPaths();
+        paths.removeIf(path -> {
+            try { return canonical.equals(new File(path).getCanonicalPath()); }
+            catch (IOException ignored) { return false; }
+        });
+        writeDirectServerFolderPaths(paths);
+    }
+
+    private List<String> readDirectServerFolderPaths() {
+        List<String> result = new ArrayList<>();
+        if (!directServersIndex.isFile()) return result;
+        try {
+            for (String line : Files.readAllLines(directServersIndex.toPath(), StandardCharsets.UTF_8)) {
+                if (line == null || line.trim().isEmpty()) continue;
+                try {
+                    String path = new String(Base64.getUrlDecoder().decode(line.trim()), StandardCharsets.UTF_8);
+                    if (!path.trim().isEmpty() && !result.contains(path)) result.add(path);
+                } catch (IllegalArgumentException ignored) { }
+            }
+        } catch (IOException ignored) { }
+        return result;
+    }
+
+    private void writeDirectServerFolderPaths(List<String> paths) throws IOException {
+        File parent = directServersIndex.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) throw new IOException("Could not create the direct-server index folder.");
+        File temporary = new File(parent, directServersIndex.getName() + ".tmp");
+        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+            for (String path : paths) {
+                String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(path.getBytes(StandardCharsets.UTF_8));
+                output.write((encoded + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+            output.getFD().sync();
+        }
+        try {
+            Files.move(temporary.toPath(), directServersIndex.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+            Files.move(temporary.toPath(), directServersIndex.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     public File importServerFolder(Uri uri) throws IOException {
@@ -245,104 +326,6 @@ public final class ServerRepository {
         /** Shared preference key for the independent auto-restart switch on one server card. */
     public static String autoRestartPreferenceKey(File folder) {
         return "auto_restart_server:" + (folder == null ? "" : folder.getAbsolutePath());
-    }
-
-    /** Returns the first unused adjacent UDP port pair for Bedrock IPv4/IPv6 defaults. */
-    public int[] nextAvailablePortPair() throws IOException {
-        Set<Integer> used = collectUsedPorts();
-        for (int port = 19132; port < 65535; port++) {
-            if (!used.contains(port) && !used.contains(port + 1)) return new int[]{port, port + 1};
-        }
-        throw new IOException("No free Bedrock port pair remains.");
-    }
-
-    private Set<Integer> collectUsedPorts() throws IOException {
-        Set<Integer> used = new HashSet<>();
-        collectPorts(serversDir, 5, used);
-        return used;
-    }
-
-    private static void collectPorts(File folder, int depth, Set<Integer> used) throws IOException {
-        if (folder == null || depth < 0 || !folder.isDirectory()) return;
-        File propertiesFile = new File(folder, "server.properties");
-        if (propertiesFile.isFile()) {
-            Properties properties = new Properties();
-            try (InputStream input = new java.io.FileInputStream(propertiesFile)) {
-                properties.load(input);
-            }
-            addPort(used, properties.getProperty("server-port"));
-            addPort(used, properties.getProperty("server-portv6"));
-        }
-        File[] children = folder.listFiles(File::isDirectory);
-        if (children != null) for (File child : children) collectPorts(child, depth - 1, used);
-    }
-
-    private static void addPort(Set<Integer> used, String text) {
-        if (text == null) return;
-        try {
-            int port = Integer.parseInt(text.trim());
-            if (port > 0 && port <= 65535) used.add(port);
-        } catch (NumberFormatException ignored) { }
-    }
-
-    /** Creates a Bedrock configuration in private storage; executable files are not downloaded. */
-    public File createServer(String displayName, int port, int portV6, int maxPlayers,
-                             String levelName, String gameMode, String difficulty,
-                             boolean allowCheats, boolean onlineMode, int viewDistance,
-                             int tickDistance, String permissionLevel, boolean texturepackRequired)
-            throws IOException {
-        String safe = safeName(displayName, "BedrockServer");
-        if (port < 1 || port > 65535 || portV6 < 1 || portV6 > 65535)
-            throw new IOException("Ports must be between 1 and 65535.");
-        if (port == portV6) throw new IOException("IPv4 and IPv6 ports must be different.");
-        if (maxPlayers < 1 || maxPlayers > 1000) throw new IOException("Max players must be between 1 and 1000.");
-        if (viewDistance < 5 || viewDistance > 32) throw new IOException("View distance must be between 5 and 32.");
-        if (tickDistance < 4 || tickDistance > 12) throw new IOException("Tick distance must be between 4 and 12.");
-        if (!Arrays.asList("survival", "creative", "adventure").contains(gameMode))
-            throw new IOException("Invalid game mode.");
-        if (!Arrays.asList("peaceful", "easy", "normal", "hard").contains(difficulty))
-            throw new IOException("Invalid difficulty.");
-        if (!Arrays.asList("visitor", "member", "operator").contains(permissionLevel))
-            throw new IOException("Invalid player permission level.");
-        Set<Integer> used = collectUsedPorts();
-        if (used.contains(port) || used.contains(portV6))
-            throw new IOException("One of these ports is already used by another server. Choose a free pair.");
-
-        File target = uniqueDirectory(serversDir, safe);
-        ensureDirectory(target);
-        Properties properties = new Properties();
-        properties.setProperty("server-name", safe);
-        properties.setProperty("server-port", String.valueOf(port));
-        properties.setProperty("server-portv6", String.valueOf(portV6));
-        properties.setProperty("max-players", String.valueOf(maxPlayers));
-        properties.setProperty("level-name", safeName(levelName, "world"));
-        properties.setProperty("gamemode", gameMode);
-        properties.setProperty("difficulty", difficulty);
-        properties.setProperty("allow-cheats", String.valueOf(allowCheats));
-        properties.setProperty("online-mode", String.valueOf(onlineMode));
-        properties.setProperty("view-distance", String.valueOf(viewDistance));
-        properties.setProperty("tick-distance", String.valueOf(tickDistance));
-        properties.setProperty("default-player-permission-level", permissionLevel);
-        properties.setProperty("texturepack-required", String.valueOf(texturepackRequired));
-        properties.setProperty("server-authoritative-movement", "server-auth");
-        properties.setProperty("compression-threshold", "1");
-        properties.setProperty("content-log-file-enabled", "false");
-        try (FileOutputStream output = new FileOutputStream(new File(target, "server.properties"))) {
-            properties.store(output, "Bedrock Dedicated Server settings created by ◯");
-            output.getFD().sync();
-        } catch (Exception error) {
-            deleteRecursively(target);
-            if (error instanceof IOException) throw (IOException) error;
-            throw new IOException("Could not write server.properties", error);
-        }
-        String note = "This folder contains a Bedrock server configuration only.\n"
-                + "To run it, add/import the matching Linux Bedrock Dedicated Server files, including bedrock_server.\n"
-                + "No executable is downloaded by this app.\n";
-        try (FileOutputStream output = new FileOutputStream(new File(target, "ADD_BEDROCK_SERVER_FILES.txt"))) {
-            output.write(note.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            output.getFD().sync();
-        }
-        return target;
     }
 
     public static File findRunnableRoot(File folder, int depth) {
