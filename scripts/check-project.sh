@@ -89,7 +89,7 @@ assert 'Test Box64 release API and downloadable assets' in diagnostics_workflow,
 assert 'diagnostics-box64-bundle' in diagnostics_workflow, 'Diagnostics workflow must save the verified Box64 bundle'
 assert 'Locate reusable successful diagnostics artifacts' in workflow, 'Production workflow must reuse validated diagnostics artifacts'
 assert 'diagnostics-proot-arm64' in workflow and 'diagnostics-runtime-arm64' in workflow, 'Production workflow must restore validated PRoot and runtime artifacts'
-assert 'actions: write' not in workflow and 'deleteWorkflowRun' not in workflow, 'Build workflow must preserve prior run history'
+assert 'actions: read' in workflow and 'actions: write' not in workflow and 'deleteWorkflowRun' not in workflow, 'Build workflow may read diagnostics but must preserve prior run history'
 assert 'cancel-in-progress: true' in workflow, 'A new workflow must be able to replace a stuck run'
 assert 'text("◯", 22' in main_activity, 'App header must show the requested circle name'
 assert 'addText("◯ " + BuildConfig.VERSION_NAME + " · ARM64"' in main_activity, 'About line must omit the version code and old product name'
