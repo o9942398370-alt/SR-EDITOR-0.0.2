@@ -40,7 +40,7 @@ main_activity = (root / 'app/src/main/java/dev/servers/app/MainActivity.java').r
 strings = (root / 'app/src/main/res/values/strings.xml').read_text()
 
 assert re.search(r"versionName\s+'0\.0\.7'", app), 'Gradle versionName must be 0.0.7'
-assert re.search(r'versionCode\s+6\b', app), 'Gradle versionCode must be 5'
+assert re.search(r'versionCode\s+6\b', app), 'Gradle versionCode must be 6'
 assert 'runtime-arm64-v0.0.4.tar.xz' not in app
 assert 'runtime-arm64.tar.xz' in runtime_java
 assert 'copyAsset(context, ARCHIVE_ASSET' in runtime_java
@@ -67,7 +67,7 @@ assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtim
 repository_java = (root / 'app/src/main/java/dev/servers/app/ServerRepository.java').read_text()
 runtime_service = (root / 'app/src/main/java/dev/servers/app/ServerRuntimeService.java').read_text()
 assert 'createServer(String displayName' not in repository_java, 'Server creation must be removed from the app'
-assert 'nextAvailablePortPair()' in repository_java, 'Automatic port selection must exist'
+assert 'nextAvailablePortPair()' not in repository_java, 'Server creation and automatic port selection must be removed'
 assert 'autoRestartPreferenceKey' in repository_java and 'autoRestartPreferenceKey' in runtime_service, 'Auto-restart must be per-server'
 assert 'Auto-restart attempt ' in runtime_service and 'five consecutive' not in runtime_service, 'Auto-restart must not stop after five attempts'
 assert '.jar' not in repository_java and '.jar' not in runtime_service, 'Java server support must be removed'
