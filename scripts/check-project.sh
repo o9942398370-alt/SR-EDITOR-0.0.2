@@ -39,8 +39,8 @@ diagnostics_workflow = (root / '.github/workflows/diagnostics.yml').read_text()
 main_activity = (root / 'app/src/main/java/dev/servers/app/MainActivity.java').read_text()
 strings = (root / 'app/src/main/res/values/strings.xml').read_text()
 
-assert re.search(r"versionName\s+'0\.0\.5'", app), 'Gradle versionName must be 0.0.6'
-assert re.search(r'versionCode\s+4\b', app), 'Gradle versionCode must be 4'
+assert re.search(r"versionName\s+'0\.0\.6'", app), 'Gradle versionName must be 0.0.6'
+assert re.search(r'versionCode\s+5\b', app), 'Gradle versionCode must be 5'
 assert 'runtime-arm64-v0.0.4.tar.xz' not in app
 assert 'runtime-arm64.tar.xz' in runtime_java
 assert 'copyAsset(context, ARCHIVE_ASSET' in runtime_java
