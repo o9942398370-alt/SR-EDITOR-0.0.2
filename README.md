@@ -21,7 +21,7 @@ Each server has its own independent process and console. The console provides li
 
 The Bedrock ARM64 runtime and Box64 are bundled inside the APK, extracted once to private app storage and SHA-256 verified. First use can install the bundled runtime offline. A successful CI build still does not replace a real device test with the user's Bedrock server files.
 
-Previous GitHub Actions history is retained. The staged diagnostics workflow runs project preflight, downloads, Android SDK/NDK, native PRoot, Box64 and runtime checks, assembles an unsigned APK and validates the package metadata. The production build runs after diagnostics succeed.
+The staged diagnostics workflow runs project preflight, downloads, Android SDK/NDK, native PRoot, Box64 and runtime checks, assembles an unsigned APK and validates the package metadata. The production build runs after diagnostics succeed. Only after the new APK artifact is successfully uploaded, the production workflow deletes all older GitHub Actions runs and their attached artifacts/logs; the current successful build and its APK artifact are retained.
 
 ## Local signing
 

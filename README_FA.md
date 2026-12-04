@@ -28,7 +28,7 @@
 
 ## ساخت و امضا
 
-GitHub Actions ابتدا بررسی‌های منبع، دانلودها، SDK/NDK، PRoot، Box64 و Runtime را اجرا می‌کند. پس از موفقیت Diagnostics، ساخت APK بدون امضا شروع می‌شود. تاریخچه اجراهای قبلی GitHub Actions پاک نمی‌شود.
+GitHub Actions ابتدا بررسی‌های منبع، دانلودها، SDK/NDK، PRoot، Box64 و Runtime را اجرا می‌کند. پس از موفقیت Diagnostics، ساخت APK بدون امضا شروع می‌شود. پس از ساخت موفق APK و بارگذاری Artifact جدید، گردش‌کار انتشار تمام اجراهای قبلی GitHub Actions و Artifactها و گزارش‌های متصل به آن‌ها را پاک می‌کند؛ اجرای موفق فعلی و APK آن باقی می‌ماند.
 
     pkg install -y apksigner openjdk-21
     termux-setup-storage
