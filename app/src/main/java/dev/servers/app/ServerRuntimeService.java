@@ -347,7 +347,7 @@ public final class ServerRuntimeService extends Service {
                         continue;
                     }
                     if (osc) {
-                        if (ch == 7 || (oscEscape && ch == '\\\\')) osc = false;
+                        if (ch == 7 || (oscEscape && ch == 92)) osc = false;
                         oscEscape = ch == 27;
                         continue;
                     }
