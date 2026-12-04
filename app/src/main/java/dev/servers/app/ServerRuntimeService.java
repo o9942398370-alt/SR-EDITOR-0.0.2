@@ -114,8 +114,10 @@ public final class ServerRuntimeService extends Service {
         startingServers.add(key);
         try {
             acquireWakeLock();
+            if (!serverFolder.isDirectory()) throw new java.io.IOException("The selected server folder no longer exists.");
             File serverRoot = ServerRepository.findRunnableRoot(serverFolder, 6);
-            if (serverRoot == null) throw new java.io.IOException("No supported server launch file was found.");
+            if (serverRoot == null) throw new java.io.IOException(
+                    "This server folder contains configuration only. Attach a complete Linux Bedrock server folder with bedrock_server or start.sh before starting.");
             String launchIssue = ServerRepository.getLaunchIssue(serverRoot);
             if (launchIssue != null) throw new java.io.IOException(launchIssue);
             File rootfs = RuntimeInstaller.ensureInstalled(this, stage -> appendLog(serverFolder, "[Runtime] " + stage));
@@ -331,10 +333,34 @@ public final class ServerRuntimeService extends Service {
         try (InputStreamReader reader = new InputStreamReader(server.process.getInputStream(), StandardCharsets.UTF_8)) {
             char[] buffer = new char[4096];
             StringBuilder line = new StringBuilder();
+            boolean escape = false;
+            boolean csi = false;
+            boolean osc = false;
+            boolean oscEscape = false;
             int count;
             while ((count = reader.read(buffer)) != -1) {
                 for (int i = 0; i < count; i++) {
                     char ch = buffer[i];
+                    // Remove ANSI escape sequences instead of showing escape-code fragments.
+                    if (csi) {
+                        if (ch >= '@' && ch <= '~') csi = false;
+                        continue;
+                    }
+                    if (osc) {
+                        if (ch == 7 || (oscEscape && ch == '\\\\')) osc = false;
+                        oscEscape = ch == 27;
+                        continue;
+                    }
+                    if (escape) {
+                        escape = false;
+                        if (ch == '[') csi = true;
+                        else if (ch == ']') osc = true;
+                        continue;
+                    }
+                    if (ch == 27) {
+                        escape = true;
+                        continue;
+                    }
                     if (ch == '\n' || ch == '\r') {
                         if (line.length() > 0) {
                             appendLog(server.serverFolder, line.toString());
@@ -504,8 +530,7 @@ public final class ServerRuntimeService extends Service {
                     }
                 }
                 try (FileOutputStream out = new FileOutputStream(log, true)) {
-                    String text = String.format(Locale.ROOT, "[%tH:%tM:%tS] %s\n", System.currentTimeMillis(), System.currentTimeMillis(), System.currentTimeMillis(), line);
-                    out.write(text.getBytes(StandardCharsets.UTF_8));
+                    out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
                 }
             }
         } catch (Exception ignored) { }

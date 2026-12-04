@@ -89,6 +89,79 @@ public final class ServerRepository {
         }
     }
 
+    /**
+     * Adds a complete Linux Bedrock server folder to an existing configuration-only server.
+     * Existing server.properties is preserved and conflicting files are never overwritten.
+     */
+    public File attachServerFiles(Uri uri, File targetServerFolder) throws IOException {
+        if (targetServerFolder == null || !targetServerFolder.isDirectory()
+                || !new File(targetServerFolder, "server.properties").isFile()) {
+            throw new IOException("The target must be an existing server configuration folder.");
+        }
+        DocumentFile source = DocumentFile.fromTreeUri(context, uri);
+        if (source == null || !source.isDirectory()) throw new IOException("The selected folder could not be opened.");
+        File staging = new File(serversDir, ".attach-" + System.nanoTime());
+        ensureDirectory(staging);
+        try {
+            copyDocumentDirectory(source, staging, context.getContentResolver());
+            File sourceRoot = findRunnableRoot(staging, 6);
+            if (sourceRoot == null) {
+                throw new IOException("The selected folder has no bedrock_server or start.sh.");
+            }
+            String launchIssue = getLaunchIssue(sourceRoot);
+            if (launchIssue != null) throw new IOException(launchIssue);
+            validateMergeConflicts(sourceRoot, targetServerFolder, sourceRoot);
+            mergeNewServerFiles(sourceRoot, targetServerFolder, sourceRoot);
+            File note = new File(targetServerFolder, "ADD_BEDROCK_SERVER_FILES.txt");
+            if (note.isFile()) note.delete();
+            return targetServerFolder;
+        } catch (Exception error) {
+            if (error instanceof IOException) throw (IOException) error;
+            throw new IOException("Could not attach the selected Bedrock server files", error);
+        } finally {
+            deleteRecursively(staging);
+        }
+    }
+
+    private static void validateMergeConflicts(File source, File target, File sourceRoot) throws IOException {
+        File[] children = source.listFiles();
+        if (children == null) throw new IOException("Could not inspect the selected server folder.");
+        for (File child : children) {
+            if (source.equals(sourceRoot) && "server.properties".equals(child.getName())) continue;
+            File destination = new File(target, child.getName());
+            if (!destination.exists()) continue;
+            if (child.isDirectory() && destination.isDirectory()) {
+                validateMergeConflicts(child, destination, sourceRoot);
+            } else {
+                throw new IOException("Cannot attach server files because this file already exists: "
+                        + destination.getName() + ". Existing files were not overwritten.");
+            }
+        }
+    }
+
+    private static void mergeNewServerFiles(File source, File target, File sourceRoot) throws IOException {
+        File[] children = source.listFiles();
+        if (children == null) throw new IOException("Could not read the selected server folder.");
+        for (File child : children) {
+            if (source.equals(sourceRoot) && "server.properties".equals(child.getName())) continue;
+            File destination = new File(target, child.getName());
+            if (child.isDirectory()) {
+                if (!destination.isDirectory() && !destination.mkdirs()) {
+                    throw new IOException("Could not create server subfolder: " + destination.getName());
+                }
+                mergeNewServerFiles(child, destination, sourceRoot);
+            } else {
+                try (InputStream input = new java.io.FileInputStream(child);
+                     FileOutputStream output = new FileOutputStream(destination)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    output.getFD().sync();
+                }
+            }
+        }
+    }
+
     public File importBuildZip(Uri uri, String displayName) throws IOException {
         String safe = safeName(displayName, "Build");
         File staging = new File(serversDir, ".build-" + System.nanoTime());

@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
     private static final int PICK_BUILD_ZIP = 102;
     private static final int PICK_PACK = 103;
     private static final int PICK_PHONE_STORAGE = 104;
+    private static final int PICK_SERVER_ATTACH = 105;
     private static final int BLACK = Color.BLACK;
     private static final int WHITE = Color.WHITE;
     private static final int CARD = 0xff121212;
@@ -72,6 +73,7 @@ public final class MainActivity extends Activity {
     private File privateFileDirectory;
     private DocumentFile phoneStorageRoot;
     private DocumentFile phoneStorageDirectory;
+    private File attachTargetServerFolder;
     private boolean browsingPhoneStorage = false;
 
     @Override protected void onCreate(Bundle state) {
@@ -180,12 +182,42 @@ public final class MainActivity extends Activity {
     }
 
 
+    private Locale getPhoneLocale() {
+        android.os.LocaleList locales = getResources().getConfiguration().getLocales();
+        if (locales != null && !locales.isEmpty()) return locales.get(0);
+        return Locale.getDefault();
+    }
+
+    private String getDeviceLanguage() {
+        String language = getPhoneLocale().getLanguage().toLowerCase(Locale.ROOT);
+        return AppLocalizer.isSupported(language) ? language : "en";
+    }
+
     private boolean isPersian() {
-        return preferences != null && "fa".equals(preferences.getString("language", "en"));
+        return "fa".equals(getDeviceLanguage());
+    }
+
+    private boolean isRightToLeftLanguage() {
+        String language = getDeviceLanguage();
+        return "fa".equals(language) || "ar".equals(language) || "ur".equals(language);
+    }
+
+    private String getPhoneLanguageLabel() {
+        Locale locale = getPhoneLocale();
+        String name = locale.getDisplayLanguage(locale);
+        if (name == null || name.trim().isEmpty()) name = locale.getLanguage();
+        return name + " (" + locale.getLanguage().toUpperCase(Locale.ROOT) + ")";
     }
 
     private String tr(String value) {
-        if (value == null || !isPersian()) return value;
+        if (value == null) return null;
+        String language = getDeviceLanguage();
+        if ("fa".equals(language)) return trPersian(value);
+        return AppLocalizer.translate(language, value);
+    }
+
+    private String trPersian(String value) {
+        if (value == null) return value;
         if (value.startsWith("Starting ")) return "در حال شروع " + value.substring("Starting ".length());
         if (value.startsWith("Server configuration created in private storage: ")) {
             return "تنظیمات سرور در حافظه خصوصی ساخته شد: " + value.substring("Server configuration created in private storage: ".length());
@@ -196,6 +228,14 @@ public final class MainActivity extends Activity {
         if (value.startsWith("Pack install failed: ")) return "نصب بسته ناموفق بود: " + value.substring("Pack install failed: ".length());
         switch (value) {
             case "Language": return "زبان";
+            case "The app automatically follows your phone's language. Unsupported languages use English.": return "برنامه به‌صورت خودکار از زبان گوشی استفاده می‌کند. اگر زبان گوشی پشتیبانی نشود، انگلیسی نمایش داده می‌شود.";
+            case "Current phone language": return "زبان فعلی گوشی";
+            case "Supported languages: 17": return "۱۷ زبان پشتیبانی می‌شود";
+            case "Attach Bedrock server files": return "افزودن فایل‌های سرور بدراک";
+            case "Copy output": return "کپی خروجی";
+            case "Console output copied.": return "خروجی کنسول کپی شد.";
+            case "This server has only settings. Attach a complete Linux Bedrock server folder before starting.": return "این سرور فقط تنظیمات دارد. قبل از شروع، پوشه کامل سرور لینوکس بدراک را اضافه کنید.";
+            case "Server files attached.": return "فایل‌های سرور اضافه شدند.";
             case "Choose the app language. English is used by default.": return "زبان برنامه را انتخاب کنید. زبان پیش‌فرض انگلیسی است.";
             case "Minecraft server manager": return "مدیریت سرور ماینکرفت";
             case "Servers": return "سرورها";
@@ -341,7 +381,7 @@ public final class MainActivity extends Activity {
     }
 
     private void applyLanguageDirection() {
-        int direction = isPersian() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
+        int direction = isRightToLeftLanguage() ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
         if (root != null) root.setLayoutDirection(direction);
     }
 
@@ -410,9 +450,16 @@ public final class MainActivity extends Activity {
         currentParent().addView(heading);
 
         File runnableRoot = ServerRepository.findRunnableRoot(server, 6);
-        boolean runnable = runnableRoot != null;
-        String launchType = runnable ? launchType(runnableRoot) : "Configuration only · Bedrock executable not added";
-        addText(tr(launchType) + " · " + (runnable ? runnableRoot.getAbsolutePath() : server.getAbsolutePath()), 11, MUTED, false);
+        String launchIssue = runnableRoot == null ? null : ServerRepository.getLaunchIssue(runnableRoot);
+        boolean runnable = runnableRoot != null && launchIssue == null;
+        String launchType = runnableRoot == null
+                ? "Configuration only · Bedrock executable not added"
+                : (runnable ? launchType(runnableRoot) : "Bedrock server files missing");
+        addText(tr(launchType) + " · " + (runnableRoot == null ? server.getAbsolutePath() : runnableRoot.getAbsolutePath()), 11, MUTED, false);
+        if (!runnable) {
+            addText(tr("This server has only settings. Attach a complete Linux Bedrock server folder before starting."), 11, MUTED, false);
+            addButton("Attach Bedrock server files", true, v -> pickServerFolder(server));
+        }
         addGap(8);
 
         LinearLayout actions = new LinearLayout(this);
@@ -424,6 +471,7 @@ public final class MainActivity extends Activity {
         });
         start.setTag("button:start:" + server.getAbsolutePath());
         start.setEnabled(!running && runnable);
+        start.setAlpha(!running && runnable ? 1f : 0.45f);
         Button stop = button("Stop", true, false, v -> {
             ServerRuntimeService.stopServer(this, server);
             handler.postDelayed(this::render, 400);
@@ -484,6 +532,11 @@ public final class MainActivity extends Activity {
         consoleHeader.setOnClickListener(v -> terminalToggle.performClick());
         currentParent().addView(consoleHeader);
 
+        ScrollView terminalScroll = new ScrollView(this);
+        terminalScroll.setFillViewport(false);
+        terminalScroll.setVerticalScrollBarEnabled(true);
+        terminalScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+
         TextView log = new TextView(this);
         log.setTag("log:" + server.getAbsolutePath());
         log.setTextColor(0xffd5d5d5);
@@ -492,9 +545,24 @@ public final class MainActivity extends Activity {
         log.setPadding(dp(10), dp(8), dp(10), dp(8));
         log.setBackground(round(0xff080808, BORDER, 10));
         log.setText(readLog(server));
-        log.setMaxLines(8);
-        log.setVerticalScrollBarEnabled(true);
-        consolePanel.addView(log, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(108)));
+        log.setTextIsSelectable(true);
+        log.setLongClickable(true);
+        terminalScroll.addView(log, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        consolePanel.addView(terminalScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+        terminalScroll.post(() -> terminalScroll.fullScroll(View.FOCUS_DOWN));
+
+        Button copyOutput = button("Copy output", false, false, v -> {
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Server console", log.getText()));
+                toast("Console output copied.");
+            }
+        });
+        consolePanel.addView(copyOutput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
 
         LinearLayout terminal = new LinearLayout(this);
         terminal.setOrientation(LinearLayout.HORIZONTAL);
@@ -928,16 +996,9 @@ public final class MainActivity extends Activity {
         section("Settings");
         cardStart();
         addText("Language", 14, MUTED, true);
-        addText("Choose the app language. English is used by default.", 12, MUTED, false);
-        LinearLayout languageRow = new LinearLayout(this);
-        languageRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button englishLanguage = button("English", !isPersian(), false, v -> setLanguage("en"));
-        Button persianLanguage = button("فارسی", isPersian(), false, v -> setLanguage("fa"));
-        LinearLayout.LayoutParams languageButton = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        languageButton.setMargins(0, 0, dp(6), 0);
-        languageRow.addView(englishLanguage, languageButton);
-        languageRow.addView(persianLanguage, new LinearLayout.LayoutParams(0, dp(42), 1f));
-        currentParent().addView(languageRow);
+        addText("The app automatically follows your phone's language. Unsupported languages use English.", 12, MUTED, false);
+        addText(tr("Current phone language") + ": " + getPhoneLanguageLabel(), 13, WHITE, true);
+        addText("Supported languages: 17", 12, MUTED, false);
         cardEnd();
 
         addGap(8);
@@ -1044,9 +1105,17 @@ public final class MainActivity extends Activity {
     }
 
     private void pickServerFolder() {
+        attachTargetServerFolder = null;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(intent, PICK_SERVER_FOLDER);
+    }
+
+    private void pickServerFolder(File targetServerFolder) {
+        attachTargetServerFolder = targetServerFolder;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, PICK_SERVER_ATTACH);
     }
 
     private void pickArchive(int requestCode) {
@@ -1059,6 +1128,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_SERVER_ATTACH && resultCode != RESULT_OK) attachTargetServerFolder = null;
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (requestCode == PICK_PHONE_STORAGE) {
@@ -1085,6 +1155,9 @@ public final class MainActivity extends Activity {
                 File imported;
                 if (requestCode == PICK_SERVER_FOLDER) {
                     imported = repository.importServerFolder(uri);
+                } else if (requestCode == PICK_SERVER_ATTACH) {
+                    if (attachTargetServerFolder == null) throw new IOException("The target server configuration is no longer available.");
+                    imported = repository.attachServerFiles(uri, attachTargetServerFolder);
                 } else {
                     String name = documentName(uri, requestCode == PICK_BUILD_ZIP ? "BedrockBuild" : "BedrockPack");
                     if (requestCode == PICK_BUILD_ZIP) {
@@ -1099,11 +1172,17 @@ public final class MainActivity extends Activity {
                 File result = imported;
                 runOnUiThread(() -> {
                     dialog.dismiss();
-                    Toast.makeText(this, "Imported " + result.getName(), Toast.LENGTH_SHORT).show();
+                    if (requestCode == PICK_SERVER_ATTACH) {
+                        attachTargetServerFolder = null;
+                        Toast.makeText(this, tr("Server files attached."), Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, "Imported " + result.getName(), Toast.LENGTH_SHORT).show();
+                    }
                     selectedTab = requestCode == PICK_PACK ? 2 : 0;
                     render();
                 });
             } catch (Exception error) {
+                if (requestCode == PICK_SERVER_ATTACH) attachTargetServerFolder = null;
                 runOnUiThread(() -> {
                     dialog.dismiss();
                     new AlertDialog.Builder(this).setTitle(tr("Import failed")).setMessage(error.getMessage()).setPositiveButton(tr("OK"), null).show();
@@ -1143,13 +1222,13 @@ public final class MainActivity extends Activity {
         File log = new File(repository.logsDirectory(), ServerRepository.logKey(server) + ".log");
         if (!log.isFile()) return "Waiting for server output…";
         try (FileInputStream in = new FileInputStream(log)) {
-            long skip = Math.max(0, log.length() - 24_000);
+            long skip = Math.max(0, log.length() - 120_000);
             in.skip(skip);
-            byte[] bytes = new byte[(int) Math.min(24_000, log.length())];
+            byte[] bytes = new byte[(int) Math.min(120_000, log.length())];
             int count = in.read(bytes);
             if (count <= 0) return "Waiting for server output…";
             String[] lines = new String(bytes, 0, count, StandardCharsets.UTF_8).split("\\R");
-            int first = Math.max(0, lines.length - 14);
+            int first = Math.max(0, lines.length - 1000);
             StringBuilder latest = new StringBuilder();
             for (int i = first; i < lines.length; i++) {
                 if (latest.length() > 0) latest.append('\n');
@@ -1174,8 +1253,23 @@ public final class MainActivity extends Activity {
             if (child instanceof TextView && child.getTag() instanceof String) {
                 String tag = (String) child.getTag();
                 if (tag.startsWith("log:")) {
-                    String path = tag.substring(4);
-                    ((TextView) child).setText(readLog(new File(path)));
+                    TextView log = (TextView) child;
+                    String next = readLog(new File(tag.substring(4)));
+                    boolean hasSelection = log.getSelectionStart() >= 0 && log.getSelectionEnd() >= 0;
+                    if (!next.equals(log.getText().toString()) && !hasSelection) {
+                        boolean followOutput = false;
+                        if (group instanceof ScrollView) {
+                            ScrollView scroller = (ScrollView) group;
+                            View inner = scroller.getChildAt(0);
+                            followOutput = inner == null || scroller.getScrollY() + scroller.getHeight()
+                                    >= inner.getHeight() - dp(24);
+                        }
+                        log.setText(next);
+                        if (followOutput && group instanceof ScrollView) {
+                            ScrollView scroller = (ScrollView) group;
+                            scroller.post(() -> scroller.fullScroll(View.FOCUS_DOWN));
+                        }
+                    }
                 } else if (tag.startsWith("status:")) {
                     File server = new File(tag.substring(7));
                     boolean running = isMarkedRunning(server);
@@ -1185,9 +1279,18 @@ public final class MainActivity extends Activity {
                 } else if (tag.startsWith("button:")) {
                     String[] parts = tag.split(":", 3);
                     if (parts.length == 3) {
-                        boolean running = isMarkedRunning(new File(parts[2]));
-                        if ("start".equals(parts[1])) child.setEnabled(!running);
-                        else if ("stop".equals(parts[1]) || "restart".equals(parts[1])) child.setEnabled(running);
+                        File server = new File(parts[2]);
+                        boolean running = isMarkedRunning(server);
+                        if ("start".equals(parts[1])) {
+                            File launchRoot = ServerRepository.findRunnableRoot(server, 6);
+                            boolean launchReady = launchRoot != null
+                                    && ServerRepository.getLaunchIssue(launchRoot) == null;
+                            child.setEnabled(!running && launchReady);
+                            child.setAlpha(!running && launchReady ? 1f : 0.45f);
+                        } else if ("stop".equals(parts[1]) || "restart".equals(parts[1])) {
+                            child.setEnabled(running);
+                            child.setAlpha(running ? 1f : 0.45f);
+                        }
                     }
                 }
             } else if (child instanceof ViewGroup) refreshLogsInside((ViewGroup) child);

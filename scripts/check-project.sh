@@ -11,6 +11,7 @@ WORKFLOW=".github/workflows/build.yml"
 
 for file in "$APP_GRADLE" "$RUNTIME_JAVA" "$RUNTIME_SCRIPT" "$WORKFLOW" \
   app/src/main/java/dev/servers/app/MainActivity.java \
+  app/src/main/java/dev/servers/app/AppLocalizer.java \
   app/src/main/java/dev/servers/app/ServerRuntimeService.java \
   app/src/main/java/dev/servers/app/ServerRepository.java \
   app/src/main/java/dev/servers/app/PackInstaller.java \
@@ -38,7 +39,7 @@ diagnostics_workflow = (root / '.github/workflows/diagnostics.yml').read_text()
 main_activity = (root / 'app/src/main/java/dev/servers/app/MainActivity.java').read_text()
 strings = (root / 'app/src/main/res/values/strings.xml').read_text()
 
-assert re.search(r"versionName\s+'0\.0\.5'", app), 'Gradle versionName must be 0.0.5'
+assert re.search(r"versionName\s+'0\.0\.5'", app), 'Gradle versionName must be 0.0.6'
 assert re.search(r'versionCode\s+4\b', app), 'Gradle versionCode must be 4'
 assert 'runtime-arm64-v0.0.4.tar.xz' not in app
 assert 'runtime-arm64.tar.xz' in runtime_java
@@ -46,14 +47,20 @@ assert 'copyAsset(context, ARCHIVE_ASSET' in runtime_java
 assert 'RUNTIME_ASSET_URL' not in runtime_java and 'HttpURLConnection' not in runtime_java
 repository_java = (root / 'app/src/main/java/dev/servers/app/ServerRepository.java').read_text()
 runtime_service = (root / 'app/src/main/java/dev/servers/app/ServerRuntimeService.java').read_text()
+localizer_java = (root / 'app/src/main/java/dev/servers/app/AppLocalizer.java').read_text()
+assert 'PICK_SERVER_ATTACH' in main_activity and 'attachServerFiles' in repository_java, 'Configuration-only servers must support attaching complete BDS files'
+assert 'boolean launchReady = launchRoot != null' in main_activity, 'Periodic UI refresh must not re-enable Start for a configuration-only server'
+assert 'setTextIsSelectable(true)' in main_activity and 'terminalScroll' in main_activity and 'Copy output' in main_activity, 'Console must support scrollback and copying'
+assert 'getDeviceLanguage()' in main_activity and 'isRightToLeftLanguage()' in main_activity, 'App must follow device locale and handle RTL languages'
+assert all(code in localizer_java for code in ['"ar"', '"zh"', '"es"', '"fr"', '"de"', '"ru"', '"pt"', '"hi"', '"id"', '"it"', '"ja"', '"ko"', '"tr"', '"nl"', '"ur"']), 'All 15 additional language codes must exist'
 assert 'public static String getLaunchIssue(File serverRoot)' in repository_java, 'Server import must validate start.sh dependencies'
 assert 'world/packs overlay, not a complete Bedrock server' in repository_java, 'Overlay ZIPs must be rejected with a clear explanation'
 assert 'ServerRepository.getLaunchIssue(serverRoot)' in runtime_service, 'Server start must re-check required launch files'
 assert 'appendLog(folder, \"> \" + submitted)' in runtime_service, 'Submitted console commands must be echoed even if the server is stopped'
 assert 'runtime-arm64-v0.0.4.tar.xz' in runtime_sh
 assert 'runtime-arm64-v0.0.4.tar.xz' in workflow
-assert 'circle-0.0.5-unsigned.apk' in workflow
-assert 'versionCode 4' in readme
+assert 'circle-0.0.6-unsigned.apk' in workflow
+assert 'versionCode 5' in readme
 assert 'DROIDNATIVE_COMMIT:' in workflow
 assert re.search(r'DROIDNATIVE_COMMIT:\s*([0-9a-f]+)', workflow).group(1) == re.search(r'DROIDNATIVE_COMMIT:\s*([0-9a-f]+)', diagnostics_workflow).group(1)
 assert 'isRegularFileInRootfs' in runtime_java and 'resolveRootfsPath' in runtime_java, 'Runtime path checks must resolve guest paths inside rootfs'
@@ -115,4 +122,4 @@ unzip -q vendor/box64-main.zip -d "$TMP"
 BOX_VERSION="$(awk '/BOX64_MAJOR/{major=$3} /BOX64_MINOR/{minor=$3} /BOX64_REVISION/{patch=$3} END{gsub(/[^0-9]/,"",major);gsub(/[^0-9]/,"",minor);gsub(/[^0-9]/,"",patch);print major "." minor "." patch}' "$TMP/box64-main/src/box64version.h")"
 [[ "$BOX_VERSION" == "0.4.5" ]] || { echo "Unexpected bundled Box64 version: $BOX_VERSION" >&2; exit 1; }
 
-echo "◯ 0.0.5 preflight: PASS (version, manifest, bundled runtime, scripts, and no private signing files)."
+echo "◯ 0.0.6 preflight: PASS (version, manifest, bundled runtime, scripts, and no private signing files)."

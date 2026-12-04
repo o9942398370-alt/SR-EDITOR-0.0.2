@@ -1,10 +1,10 @@
-# ◯ 0.0.4
+# ◯ 0.0.6
 
 ## مشخصات نسخه
 
 - نام برنامه: ◯
 - شناسه ثابت: dev.servers.app؛ برای به‌روزرسانی تغییر نمی‌کند.
-- نسخه: 0.0.4، کد نسخه: 3
+- نسخه: 0.0.6، کد نسخه: 5
 - پشتیبانی: Android ARM64
 - پشتیبانی سرور: فقط Bedrock Dedicated Server؛ قابلیت سرور Java و OpenJDK از Runtime لینوکس حذف می‌شود.
 
@@ -14,7 +14,9 @@
 - ساخت سرور دو حالت دارد: تنظیم خودکار با انتخاب جفت پورت آزاد، یا تنظیم حرفه‌ای با نام، پورت IPv4/IPv6، تعداد بازیکن، نام دنیا، حالت بازی، سختی، مجوز پیش‌فرض، تقلب، احراز هویت آنلاین و فاصله دید/تیک.
 - تنظیمات در پوشه خصوصی برنامه و فایل server.properties ذخیره می‌شوند. اگر فقط پیکربندی ساخته شود و فایل اجرایی bedrock_server هنوز وجود نداشته باشد، سرور قابل اجرا نیست؛ باید فایل‌های کامل Bedrock Server را وارد کنی.
 - کنار نام هر سرور یک کلید Restart مستقل وجود دارد. در صورت خاموشی غیرمنتظره، در صورت روشن بودن این گزینه، تلاش برای راه‌اندازی دوباره بدون سقف پنج‌تایی ادامه می‌یابد. Stop دستی باعث راه‌اندازی دوباره نمی‌شود.
-- کنسول ورودی‌های ارسال‌شده را ثبت می‌کند و خروجی برنامه را نیز به‌صورت زنده می‌خواند.
+- کنسول خروجی زنده را بدون زمان‌نمای ساختگی نشان می‌دهد، تا ۱۰۰۰ خط قابل پیمایش دارد، انتخاب و کپی متن و کپی کامل خروجی را پشتیبانی می‌کند. این کنسول ترمینال PTY کامل Termux نیست.
+- برنامه زبان سیستم اندروید را به‌صورت خودکار دنبال می‌کند و علاوه بر انگلیسی و فارسی، عربی، چینی ساده، اسپانیایی، فرانسوی، آلمانی، روسی، پرتغالی، هندی، اندونزیایی، ایتالیایی، ژاپنی، کره‌ای، ترکی، هلندی و اردو را هم برای رابط اصلی پشتیبانی می‌کند.
+- برای سرورهایی که فقط server.properties دارند، دکمه افزودن فایل‌های سرور می‌تواند فایل‌های یک پوشه کامل Linux Bedrock را به همان پیکربندی وصل کند و server.properties موجود را حفظ کند.
 - تب Files فضای خصوصی برنامه و پوشه‌هایی را که از انتخاب‌گر اندروید اجازه می‌دهی مدیریت می‌کند.
 
 ## مدیریت فایل و محدودیت اندروید
@@ -23,14 +25,14 @@
 
 ## ساخت و امضا
 
-پس از موفق شدن بررسی‌های Runtime، GitHub Actions فایل circle-0.0.4-unsigned.apk را می‌سازد. Runtime جداگانه دانلود نمی‌شود.
+پس از موفق شدن بررسی‌های Runtime، GitHub Actions فایل circle-0.0.6-unsigned.apk را می‌سازد. Runtime جداگانه دانلود نمی‌شود.
 
 برای به‌روزرسانی نسخه امضاشده 0.0.3، باید از همان فایل کلید خصوصی PKCS12 استفاده شود. کلید و رمزها را در GitHub قرار نده.
 
     pkg install -y apksigner openjdk-21
     termux-setup-storage
-    bash scripts/sign-apk-termux.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/circle-0.0.4-unsigned.apk ~/.private/sr-editor/app-keystore.p12 ~/.private/sr-editor/keystore-details.txt
+    bash scripts/sign-apk-termux.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/circle-0.0.6-unsigned.apk ~/.private/sr-editor/app-keystore.p12 ~/.private/sr-editor/keystore-details.txt
 
-    bash scripts/verify-apk-signature.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/signed/circle-0.0.4-unsigned-signed.apk ~/.private/sr-editor/keystore-details.txt
+    bash scripts/verify-apk-signature.sh ~/storage/downloads/CIRCLE-APP-OUTPUT/signed/circle-0.0.6-unsigned-signed.apk ~/.private/sr-editor/keystore-details.txt
 
 قبل از نصب، با apksigner verify تأیید کن که امضا معتبر و اثرانگشت SHA-256 با کلید قبلی یکسان است.
