@@ -37,6 +37,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Locale;
 import androidx.documentfile.provider.DocumentFile;
 
 import java.util.concurrent.ExecutorService;
